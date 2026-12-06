@@ -1,3 +1,33 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 08d221a..ebab331 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -1,6 +1,16 @@
+ plugins { id 'com.android.application' }
+ 
+ android {
++    signingConfigs {
++        // One fixed key for every CI build, so new builds install over old ones and keep their settings.
++        fixed {
++            storeFile rootProject.file('release.keystore')
++            storeType 'pkcs12'
++            storePassword 'talkies'
++            keyAlias 'talkies'
++            keyPassword 'talkies'
++        }
++    }
+     namespace 'com.techpp.glass'
+     compileSdk 35
+     defaultConfig {
+@@ -18,7 +28,7 @@ android {
+             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+             // Signed with the same (debug) key as earlier builds, so it installs over them and keeps their data
+             // and the accessibility switch.
+-            signingConfig signingConfigs.debug
++            signingConfig signingConfigs.fixed
+         }
+     }
+     compileOptions {
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index 62a72d4..e5cba64 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -657,7 +687,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..95fdfa2 100644
+index a7425a2..5c8a088 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -2059,15 +2089,22 @@ index a7425a2..95fdfa2 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,7 +2473,6 @@ public class HomeActivity extends Activity {
+@@ -2415,8 +2473,8 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
 -        tabs[2].setText("New in " + Region.name(Region.country(this)));  // the country can change (Region)
          inFront = true;
++        shown = true;
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
-@@ -2429,7 +2486,7 @@ public class HomeActivity extends Activity {
+     }
+@@ -2426,10 +2484,12 @@ public class HomeActivity extends Activity {
+         super.onPause();
+         SleepService.learn(null);
+         inFront = false;
++        shown = false;
++        saveFrame();
      }
  
      /**
@@ -2076,7 +2113,7 @@ index a7425a2..95fdfa2 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +2495,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +2498,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -2091,7 +2128,51 @@ index a7425a2..95fdfa2 100644
              refreshChannels();
          });
      }
-@@ -2459,7 +2515,7 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2512,50 @@ public class HomeActivity extends Activity {
+     public void onWindowFocusChanged(boolean hasFocus) {
+         super.onWindowFocusChanged(hasFocus);
+         // The screensaver or a system dialog took the screen, or gave it back.
+-        if (hasFocus) refreshOnline();
++        if (hasFocus) {
++            refreshOnline();
++            SleepService.homeShown();
++            root.removeCallbacks(stopStockHome);
++            root.postDelayed(stopStockHome, 5000);
++        }
+     }
+ 
++    /** True while the home screen is in front (SleepService then leaves the Home key's broadcast alone). */
++    static volatile boolean shown;
++
++    /** A half-size picture of the home screen, for SleepService's cover when the Home key opens Google TV's first. */
++    private void saveFrame() {
++        try {
++            View v = getWindow().getDecorView();
++            if (v.getWidth() <= 0 || v.getHeight() <= 0) return;
++            Bitmap b = Bitmap.createBitmap(v.getWidth() / 2, v.getHeight() / 2, Bitmap.Config.RGB_565);
++            android.graphics.Canvas c = new android.graphics.Canvas(b);
++            c.scale(0.5f, 0.5f);
++            v.draw(c);
++            SleepService.lastFrame = b;
++        } catch (Throwable t) {
++            Log.w(TAG, "No frame for the cover: " + t);
++        }
++    }
++
++    /** The Google TV home screen stays in memory (about 80 MB) though Talkies replaced it: end it while it's unseen. */
++    private final Runnable stopStockHome = () -> {
++        if (!inFront) return;
++        android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
++        if (am == null) return;
++        for (String p : new String[]{"com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"}) {
++            try {
++                am.killBackgroundProcesses(p);
++            } catch (Exception e) {
++                Log.w(TAG, "Couldn't end " + p + ": " + e);
++            }
++        }
++    };
++
      @Override
      protected void onNewIntent(Intent intent) {
          super.onNewIntent(intent);
@@ -2426,18 +2507,26 @@ index 50ece24..c122c48 100644
      }
  
 diff --git a/app/src/main/java/com/techpp/glass/SleepService.java b/app/src/main/java/com/techpp/glass/SleepService.java
-index f1434b9..1a2fa13 100644
+index f1434b9..19347ff 100644
 --- a/app/src/main/java/com/techpp/glass/SleepService.java
 +++ b/app/src/main/java/com/techpp/glass/SleepService.java
-@@ -7,7 +7,6 @@ import android.accessibilityservice.AccessibilityService;
+@@ -4,10 +4,14 @@ package com.techpp.glass;
+ // Copyright (c) 2026 Gathin. See THIRD_PARTY_NOTICES.md.
+ 
+ import android.accessibilityservice.AccessibilityService;
++import android.content.BroadcastReceiver;
++import android.content.Context;
  import android.content.Intent;
++import android.content.IntentFilter;
++import android.graphics.Bitmap;
++import android.widget.ImageView;
  import android.graphics.PixelFormat;
  import android.graphics.drawable.GradientDrawable;
 -import android.os.Bundle;
  import android.os.Handler;
  import android.os.Looper;
  import android.os.SystemClock;
-@@ -18,24 +17,18 @@ import android.widget.LinearLayout;
+@@ -18,24 +22,18 @@ import android.widget.LinearLayout;
  import android.widget.TextView;
  import android.util.Log;
  import android.view.accessibility.AccessibilityEvent;
@@ -2464,7 +2553,7 @@ index f1434b9..1a2fa13 100644
   *
   * Keys: it filters Home (above), OK while the sleep warning is up ("15 more minutes"), and remote buttons you've
   * given a job in Control Center → Remote keys (RemoteKeys); every other key passes through untouched.
-@@ -45,11 +38,7 @@ import java.util.List;
+@@ -45,11 +43,7 @@ import java.util.List;
   */
  public class SleepService extends AccessibilityService {
      private static final String TAG = "GlassSleep";
@@ -2476,7 +2565,7 @@ index f1434b9..1a2fa13 100644
      private static final String ASSISTANT = "com.google.android.katniss";
      /** The built-in launchers' home screens (package/class), found at start. */
      private final java.util.Set<String> stockHomes = new java.util.HashSet<>();
-@@ -68,14 +57,6 @@ public class SleepService extends AccessibilityService {
+@@ -68,18 +62,17 @@ public class SleepService extends AccessibilityService {
          return running != null && running.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
      }
  
@@ -2491,7 +2580,18 @@ index f1434b9..1a2fa13 100644
      @Override protected void onServiceConnected() {
          running = this;
          findStockHomes();
-@@ -148,7 +129,7 @@ public class SleepService extends AccessibilityService {
+         ServiceRepair.connected(this, SleepService.class);
++        // The Home key reaches the system first on some TVs (XGIMI), which opens the Google TV home screen: its
++        // "homekey" broadcast comes before that screen draws, so Talkies starts right away under a cover of itself.
++        try {
++            registerReceiver(homeKey, new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS), Context.RECEIVER_EXPORTED);
++        } catch (Exception e) {
++            Log.w(TAG, "No homekey broadcast: " + e);
++        }
+         // After a restart the Google TV home screen is up before this service binds: take over once.
+         if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS) openHome();
+     }
+@@ -148,7 +141,7 @@ public class SleepService extends AccessibilityService {
              warningText.setTypeface(getResources().getFont(R.font.outfit));
              warningText.setFontVariationSettings("'wght' 600");
              TextView hint = new TextView(this);
@@ -2500,7 +2600,7 @@ index f1434b9..1a2fa13 100644
              hint.setTextColor(0xFFA1A1A6);
              hint.setTextSize(14);
              hint.setTypeface(getResources().getFont(R.font.outfit));
-@@ -179,7 +160,7 @@ public class SleepService extends AccessibilityService {
+@@ -179,7 +172,7 @@ public class SleepService extends AccessibilityService {
              Sleep.fire(this);
              return;
          }
@@ -2509,7 +2609,7 @@ index f1434b9..1a2fa13 100644
          main.postDelayed(tick, Math.max(50, left % 1000 == 0 ? 1000 : left % 1000));
      }
  
-@@ -197,8 +178,8 @@ public class SleepService extends AccessibilityService {
+@@ -197,8 +190,8 @@ public class SleepService extends AccessibilityService {
  
      /**
       * System apps that can be the home screen, other than Talkies and the boot-time fallbacks (negative priority):
@@ -2520,7 +2620,7 @@ index f1434b9..1a2fa13 100644
       */
      private void findStockHomes() {
          stockHomes.clear();
-@@ -213,7 +194,6 @@ public class SleepService extends AccessibilityService {
+@@ -213,7 +206,6 @@ public class SleepService extends AccessibilityService {
              stockPackages.add(ai.packageName);
          }
          java.util.Set<String> watched = new java.util.HashSet<>(stockPackages);
@@ -2528,7 +2628,74 @@ index f1434b9..1a2fa13 100644
          watched.add(ASSISTANT);
          android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
          if (info != null) {
-@@ -257,19 +237,6 @@ public class SleepService extends AccessibilityService {
+@@ -236,10 +228,66 @@ public class SleepService extends AccessibilityService {
+         }
+     }
+ 
++    private final BroadcastReceiver homeKey = new BroadcastReceiver() {
++        @Override public void onReceive(Context c, Intent i) {
++            if (!"homekey".equals(i.getStringExtra("reason")) || HomeActivity.shown) return;
++            showCover();
++            openHome();
++        }
++    };
++
++    /** The home screen as it last looked (set when it goes to the background), shown over the Google TV home screen. */
++    static Bitmap lastFrame;
++    private ImageView cover;
++    private final Runnable hideCover = this::removeCover;
++
++    private void showCover() {
++        Bitmap b = lastFrame;
++        if (b == null || cover != null) return;
++        try {
++            cover = new ImageView(this);
++            cover.setScaleType(ImageView.ScaleType.FIT_XY);
++            cover.setImageBitmap(b);
++            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
++                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
++                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
++                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
++                    PixelFormat.OPAQUE);
++            getSystemService(WindowManager.class).addView(cover, lp);
++            main.postDelayed(hideCover, 2000);  // never left up for long, whatever happens
++        } catch (Exception e) {
++            Log.w(TAG, "No cover: " + e);
++            cover = null;
++        }
++    }
++
++    private void removeCover() {
++        main.removeCallbacks(hideCover);
++        if (cover == null) return;
++        try {
++            getSystemService(WindowManager.class).removeView(cover);
++        } catch (Exception ignored) {
++            // Already gone.
++        }
++        cover = null;
++    }
++
++    /** Talkies is drawn and in front: take the cover away a moment later. */
++    static void homeShown() {
++        SleepService s = running;
++        if (s != null) s.main.postDelayed(s::removeCover, 120);
++    }
++
+     @Override public boolean onUnbind(Intent intent) {
+         // Unbound while still running: you switched it off, so don't put it back (a force stop never gets here).
+         ServiceRepair.disconnected(this, SleepService.class);
+         hideWarning();
++        removeCover();
++        try {
++            unregisterReceiver(homeKey);
++        } catch (Exception ignored) {
++            // Never registered.
++        }
+         running = null;
+         return super.onUnbind(intent);
+     }
+@@ -257,19 +305,6 @@ public class SleepService extends AccessibilityService {
                  else assistantAt = SystemClock.elapsedRealtime();  // browsing the results: keep them
              }
          }
@@ -2601,7 +2768,7 @@ index d1eca59..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/Trending.java b/app/src/main/java/com/techpp/glass/Trending.java
-index f90fdbc..8722128 100644
+index f90fdbc..5da0b20 100644
 --- a/app/src/main/java/com/techpp/glass/Trending.java
 +++ b/app/src/main/java/com/techpp/glass/Trending.java
 @@ -21,76 +21,109 @@ import java.net.HttpURLConnection;
@@ -2874,7 +3041,7 @@ index f90fdbc..8722128 100644
      static long localHour() {
          long now = System.currentTimeMillis();
          return (now + java.util.TimeZone.getDefault().getOffset(now)) / 3600_000L;
-@@ -179,17 +251,15 @@ final class Trending {
+@@ -179,19 +251,18 @@ final class Trending {
  
      /** Fetches a new list in the background when the saved one is old. Calls back on the main thread. */
      void refreshIfStale(Listener l) {
@@ -2892,14 +3059,19 @@ index f90fdbc..8722128 100644
 -            // A new key, a new cache layout, or the TV now in another country: fetch right away.
 -            prefs.edit().putInt("key_hash", key.hashCode()).putInt("version", CACHE_VERSION).putString("region", cc)
 -                    .remove("ok_at").remove("try_at").apply();
+-        }
+-        if (now - prefs.getLong("ok_at", 0) < REFRESH_MS || now - prefs.getLong("try_at", 0) < RETRY_MS) return;
 +        if (prefs.getInt("key_hash", 0) != keyHash || prefs.getInt("version", 0) != CACHE_VERSION) {
 +            // A new (or removed) key or a new cache layout: fetch right away.
 +            prefs.edit().putInt("key_hash", keyHash).putInt("version", CACHE_VERSION)
 +                    .remove("ok_at").remove("try_at").remove("setup").remove("region").apply();
-         }
-         if (now - prefs.getLong("ok_at", 0) < REFRESH_MS || now - prefs.getLong("try_at", 0) < RETRY_MS) return;
++        }
++        boolean missing = !new File(dir, "picks.json").exists();  // the saved list is gone: fetch now
++        if ((!missing && now - prefs.getLong("ok_at", 0) < REFRESH_MS) || now - prefs.getLong("try_at", 0) < RETRY_MS) return;
          prefs.edit().putLong("try_at", now).apply();
-@@ -213,244 +283,708 @@ final class Trending {
+         running = true;
+         worker.execute(() -> {
+@@ -213,244 +284,708 @@ final class Trending {
      private void fetch(String key) throws Exception {
          if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
          long started = System.currentTimeMillis();
@@ -3023,7 +3195,7 @@ index f90fdbc..8722128 100644
 +            for (String[] l : tmdbLists) {
 +                List<JSONObject> items = tmdbItems.get(l[0]);
 +                if (items != null) for (JSONObject r : items) submitDetails(details, key, detailsPath(l[2], r.optInt("id", 0)));
-             }
++            }
 +            for (List<Pick> tab : byTab.values()) for (Pick p : tab) {
 +                if (p.tmdb <= 0) continue;
 +                Future<JSONObject> f = details.get(detailsPath(p.kind, p.tmdb));
@@ -3050,30 +3222,9 @@ index f90fdbc..8722128 100644
 +                list.add(p);
 +                String meta = CINEMETA_META + p.kind + "/" + p.imdb + ".json";
 +                if (!ratings.containsKey(meta)) ratings.put(meta, net.submit(() -> getUrl(meta, null)));
-+            }
+             }
 +            byList.put(l[0], list);
 +            Log.i(TAG, l[0] + ": " + list.size() + " titles (TMDB)");
-+        }
-+        for (List<Pick> list : byList.values()) {
-+            for (Pick p : list) {
-+                Future<JSONObject> f = ratings.get(CINEMETA_META + p.kind + "/" + p.imdb + ".json");
-+                if (f == null) continue;
-+                try {
-+                    String r = rating(str(f.get().optJSONObject("meta"), "imdbRating"), "IMDb");
-+                    if (!r.isEmpty()) p.rating = r;  // else TMDB's from applyTmdb, when it has enough votes
-+                } catch (ExecutionException e) {
-+                    Log.w(TAG, "No Cinemeta rating for " + p.imdb + ": " + e.getCause());
-+                }
-+            }
-+        }
-+        // 5. Kids: each title's Netflix id, so OK opens it in Netflix; titles Netflix CZ doesn't have are dropped.
-+        netflixIds(byList);
-+        byTab.putAll(byList);  // each TMDB list is its own tab
-+
-+        List<Pick> picks = new ArrayList<>();
-+        for (String tab : ORDER) {
-+            List<Pick> list = byTab.get(tab);
-+            if (list != null) picks.addAll(list);
          }
 -        Log.i(TAG, "Matched " + services.size() + " TMDB services to installed apps");
 -        if (services.isEmpty()) { save(new ArrayList<>()); return; }
@@ -3113,6 +3264,27 @@ index f90fdbc..8722128 100644
 -
 -        List<Pick> picks = new ArrayList<>(trend);
 -        picks.addAll(india);
++        for (List<Pick> list : byList.values()) {
++            for (Pick p : list) {
++                Future<JSONObject> f = ratings.get(CINEMETA_META + p.kind + "/" + p.imdb + ".json");
++                if (f == null) continue;
++                try {
++                    String r = rating(str(f.get().optJSONObject("meta"), "imdbRating"), "IMDb");
++                    if (!r.isEmpty()) p.rating = r;  // else TMDB's from applyTmdb, when it has enough votes
++                } catch (ExecutionException e) {
++                    Log.w(TAG, "No Cinemeta rating for " + p.imdb + ": " + e.getCause());
++                }
++            }
++        }
++        // 5. Kids: each title's Netflix id, so OK opens it in Netflix; titles Netflix CZ doesn't have are dropped.
++        netflixIds(byList);
++        byTab.putAll(byList);  // each TMDB list is its own tab
++
++        List<Pick> picks = new ArrayList<>();
++        for (String tab : ORDER) {
++            List<Pick> list = byTab.get(tab);
++            if (list != null) picks.addAll(list);
++        }
 +        for (Pick p : picks) p.meta = meta(p);
          save(downloadImages(picks));
      }
@@ -3328,15 +3500,8 @@ index f90fdbc..8722128 100644
 +        if (us >= 0) return us <= 3;
 +        if (de >= 0) return de <= 6;
 +        return false;
-     }
- 
--    /** Films and series alternating, without repeats or titles that have no backdrop. */
--    private static List<JSONObject> merge(JSONArray movies, JSONArray shows) throws Exception {
--        List<JSONObject> out = new ArrayList<>();
--        Set<String> seen = new HashSet<>();
--        for (int i = 0; i < Math.max(movies.length(), shows.length()); i++) {
--            for (JSONArray a : new JSONArray[]{movies, shows}) {
--                if (i >= a.length()) continue;
++    }
++
 +    /** US TV ratings from mildest (0) to strictest; unknown ones count as strict. */
 +    private static int usLevel(String r) {
 +        switch (r) {
@@ -3348,8 +3513,15 @@ index f90fdbc..8722128 100644
 +            case "TV-14": return 5;
 +            default: return 9;
 +        }
-+    }
-+
+     }
+ 
+-    /** Films and series alternating, without repeats or titles that have no backdrop. */
+-    private static List<JSONObject> merge(JSONArray movies, JSONArray shows) throws Exception {
+-        List<JSONObject> out = new ArrayList<>();
+-        Set<String> seen = new HashSet<>();
+-        for (int i = 0; i < Math.max(movies.length(), shows.length()); i++) {
+-            for (JSONArray a : new JSONArray[]{movies, shows}) {
+-                if (i >= a.length()) continue;
 +    /** Puts the known Netflix ids into the saved picks.json (its kids' picks), so they open the title right away. */
 +    private void updateSavedNetflixIds(JSONObject ids) {
 +        File file = new File(dir, "picks.json");
@@ -3449,7 +3621,17 @@ index f90fdbc..8722128 100644
 +        c.setRequestProperty("X-RapidAPI-Key", rapid);
 +        c.setRequestProperty("X-RapidAPI-Host", RAPID_HOST);
 +        String body;
-+        try {
+         try {
+-            providers = lookup != null ? lookup.get() : get(key, "/" + kind + "/" + o.getInt("id") + "/watch/providers");
+-        } catch (java.util.concurrent.ExecutionException e) {
+-            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+-        }
+-        JSONObject in = providers.getJSONObject("results").optJSONObject(region);
+-        JSONArray flat = in == null ? null : in.optJSONArray("flatrate");
+-        if (flat == null) return null;
+-        String[] s = null;
+-        for (int i = 0; i < flat.length() && s == null; i++) s = services.get(flat.getJSONObject(i).getInt("provider_id"));
+-        if (s == null) return null;
 +            int code = c.getResponseCode();
 +            if (code == 404) return "";
 +            if (code != 200) throw new IOException("HTTP " + code);
@@ -3537,17 +3719,7 @@ index f90fdbc..8722128 100644
 +
 +    /** True when the year ("2024") is at least min. */
 +    private static boolean fromYear(String year, int min) {
-         try {
--            providers = lookup != null ? lookup.get() : get(key, "/" + kind + "/" + o.getInt("id") + "/watch/providers");
--        } catch (java.util.concurrent.ExecutionException e) {
--            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
--        }
--        JSONObject in = providers.getJSONObject("results").optJSONObject(region);
--        JSONArray flat = in == null ? null : in.optJSONArray("flatrate");
--        if (flat == null) return null;
--        String[] s = null;
--        for (int i = 0; i < flat.length() && s == null; i++) s = services.get(flat.getJSONObject(i).getInt("provider_id"));
--        if (s == null) return null;
++        try {
 +            return !year.isEmpty() && Integer.parseInt(year) >= min;
 +        } catch (NumberFormatException e) {
 +            return false;
@@ -3568,50 +3740,11 @@ index f90fdbc..8722128 100644
 +        if (imdb.isEmpty()) imdb = str(o, "imdb_id");
 +        if (!imdb.startsWith("tt")) return null;
 +        if (tab.equals(KIDS_SERIES) && !kidsSeriesAge(o)) return null;
-+        Pick p = new Pick();
-+        p.imdb = imdb;
-+        p.kind = kind.equals("series") ? "series" : "movie";
-+        p.tab = tab;
-+        p.tmdb = r.optInt("id", 0);
-+        try {
-+            p.id = Integer.parseInt(imdb.substring(2));
-+        } catch (NumberFormatException e) {
-+            p.id = imdb.hashCode();
-+        }
-+        p.title = str(r, p.kind.equals("series") ? "name" : "title");
-+        boolean netflix = kids(tab);
-+        p.pkg = netflix ? NETFLIX : STREMIO;
-+        p.service = netflix ? "Netflix" : "Stremio";
-+        p.description = str(r, "overview");
-+        applyTmdb(p, o);
-+        if (p.image == null) {
-+            // The details had no backdrop: the list's.
-+            String backdrop = str(r, "backdrop_path");
-+            if (backdrop.isEmpty()) return null;
-+            p.imageUrl = BACKDROPS + backdrop;
-+            p.image = new File(dir, p.kind + "_" + imdb + "_w780.jpg");
-+        }
-+        return p.title.isEmpty() ? null : p;
-+    }
-+
-+    /** One Cinemeta catalog's titles. */
-+    private static JSONArray catalog(String type, String id) throws Exception {
-+        JSONObject o = getUrl(CINEMETA + type + "/" + id + ".json", null);
-+        JSONArray a = o.optJSONArray("metas");
-+        if (a == null) throw new IOException("No metas in " + type + "/" + id);
-+        return a;
-+    }
-+
-+    /** A pick from a Cinemeta title, with its English data and background picture; null without a picture. */
-+    private Pick fromCinemeta(JSONObject m, String tab, String type) {
-+        String imdb = str(m, "id");
-+        if (!imdb.startsWith("tt")) return null;
-+        String background = str(m, "background");
          Pick p = new Pick();
 -        p.id = o.getInt("id");
 -        p.kind = kind;
 +        p.imdb = imdb;
-+        p.kind = type.equals("series") ? "series" : "movie";
++        p.kind = kind.equals("series") ? "series" : "movie";
          p.tab = tab;
 -        p.lang = o.optString("original_language", "");
 -        p.title = o.optString(kind.equals("tv") ? "name" : "title", "");
@@ -3633,6 +3766,45 @@ index f90fdbc..8722128 100644
 -        if (!posterPath.isEmpty() && !posterPath.equals("null")) {
 -            p.poster = new File(dir, kind + "_" + p.id + "_poster.jpg");
 -            p.posterPath = posterPath;  // the backdrop alone is fine if this fails
++        p.tmdb = r.optInt("id", 0);
++        try {
++            p.id = Integer.parseInt(imdb.substring(2));
++        } catch (NumberFormatException e) {
++            p.id = imdb.hashCode();
++        }
++        p.title = str(r, p.kind.equals("series") ? "name" : "title");
++        boolean netflix = kids(tab);
++        p.pkg = netflix ? NETFLIX : STREMIO;
++        p.service = netflix ? "Netflix" : "Stremio";
++        p.description = str(r, "overview");
++        applyTmdb(p, o);
++        if (p.image == null) {
++            // The details had no backdrop: the list's.
++            String backdrop = str(r, "backdrop_path");
++            if (backdrop.isEmpty()) return null;
++            p.imageUrl = BACKDROPS + backdrop;
++            p.image = new File(dir, p.kind + "_" + imdb + "_w780.jpg");
+         }
++        return p.title.isEmpty() ? null : p;
++    }
++
++    /** One Cinemeta catalog's titles. */
++    private static JSONArray catalog(String type, String id) throws Exception {
++        JSONObject o = getUrl(CINEMETA + type + "/" + id + ".json", null);
++        JSONArray a = o.optJSONArray("metas");
++        if (a == null) throw new IOException("No metas in " + type + "/" + id);
++        return a;
++    }
++
++    /** A pick from a Cinemeta title, with its English data and background picture; null without a picture. */
++    private Pick fromCinemeta(JSONObject m, String tab, String type) {
++        String imdb = str(m, "id");
++        if (!imdb.startsWith("tt")) return null;
++        String background = str(m, "background");
++        Pick p = new Pick();
++        p.imdb = imdb;
++        p.kind = type.equals("series") ? "series" : "movie";
++        p.tab = tab;
 +        try {
 +            p.id = Integer.parseInt(imdb.substring(2));
 +        } catch (NumberFormatException e) {
@@ -3665,7 +3837,7 @@ index f90fdbc..8722128 100644
 +            // The small size is plenty for the small cards and keeps their memory low.
 +            p.posterUrl = poster.replace("/poster/medium/", "/poster/small/").replace("/poster/large/", "/poster/small/");
 +            p.poster = new File(dir, p.kind + "_" + imdb + "_poster_cm.jpg");
-         }
++        }
 +        // Without a Cinemeta background the title may still get a TMDB backdrop (applyTmdb); else it's dropped then.
 +        if (p.image == null && p.tmdb <= 0) return null;
          return p;
@@ -3800,7 +3972,7 @@ index f90fdbc..8722128 100644
      }
  
      private void save(List<Pick> picks) throws Exception {
-@@ -458,9 +992,10 @@ final class Trending {
+@@ -458,9 +993,10 @@ final class Trending {
          JSONArray a = new JSONArray();
          Set<String> keep = new HashSet<>();
          for (Pick p : picks) {
@@ -3814,7 +3986,7 @@ index f90fdbc..8722128 100644
              keep.add(p.image.getName());
              if (p.poster != null) keep.add(p.poster.getName());
          }
-@@ -479,25 +1014,27 @@ final class Trending {
+@@ -479,25 +1015,27 @@ final class Trending {
          }
      }
  
@@ -3852,7 +4024,7 @@ index f90fdbc..8722128 100644
              try (InputStream in = c.getInputStream()) {
                  return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
              }
-@@ -510,15 +1047,22 @@ final class Trending {
+@@ -510,15 +1048,22 @@ final class Trending {
      }
  
      private static void download(String url, File to) throws IOException {
@@ -4199,6 +4371,60 @@ index d2023a0..01d3c7f 100755
  if [ -f "$HERE/tmdb_key.txt" ]; then
    adb -s "$DEV" shell -n mkdir -p /sdcard/Android/data/$PKG/files
    adb -s "$DEV" push "$HERE/tmdb_key.txt" /sdcard/Android/data/$PKG/files/tmdb_key.txt >/dev/null
+diff --git a/release.keystore b/release.keystore
+new file mode 100644
+index 0000000000000000000000000000000000000000..9432de96f6878d07182ef1b40f46c3b2dfa79e20
+GIT binary patch
+literal 2340
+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
+
+literal 0
+HcmV?d00001
+
 diff --git a/set-cricket-key.sh b/set-cricket-key.sh
 deleted file mode 100755
 index ed96ed2..0000000
@@ -4268,13 +4494,23 @@ index fea294f..e635033 100644
 +include ':app', ':tip'
 diff --git a/tip/build.gradle b/tip/build.gradle
 new file mode 100644
-index 0000000..6f00a14
+index 0000000..8114fef
 --- /dev/null
 +++ b/tip/build.gradle
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,49 @@
 +plugins { id 'com.android.application' }
 +
 +android {
++    signingConfigs {
++        // One fixed key for every CI build, so new builds install over old ones and keep their settings.
++        fixed {
++            storeFile rootProject.file('release.keystore')
++            storeType 'pkcs12'
++            storePassword 'talkies'
++            keyAlias 'talkies'
++            keyPassword 'talkies'
++        }
++    }
 +    namespace 'cz.filmovytip.tv'
 +    compileSdk 35
 +    defaultConfig {
@@ -4289,7 +4525,7 @@ index 0000000..6f00a14
 +            minifyEnabled true
 +            shrinkResources true
 +            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
-+            signingConfig signingConfigs.debug
++            signingConfig signingConfigs.fixed
 +        }
 +    }
 +    compileOptions {
