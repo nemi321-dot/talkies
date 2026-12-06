@@ -4256,3 +4256,850 @@ index a29b4fd..2ffadbe 100755
  else
    echo "Usage: ./set-region.sh XX | --remove"; exit 1
  fi
+diff --git a/settings.gradle b/settings.gradle
+index fea294f..e635033 100644
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -4,4 +4,4 @@ dependencyResolutionManagement {
+     repositories { google(); mavenCentral() }
+ }
+ rootProject.name = "Talkies"
+-include ':app'
++include ':app', ':tip'
+diff --git a/tip/build.gradle b/tip/build.gradle
+new file mode 100644
+index 0000000..3f4d2ab
+--- /dev/null
++++ b/tip/build.gradle
+@@ -0,0 +1,35 @@
++plugins { id 'com.android.application' }
++
++android {
++    namespace 'cz.filmovytip.tv'
++    compileSdk 35
++    defaultConfig {
++        applicationId 'cz.filmovytip.tv'
++        minSdk 30
++        targetSdk 35
++        versionCode 1
++        versionName '1.0'
++    }
++    buildTypes {
++        release {
++            minifyEnabled true
++            shrinkResources true
++            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
++            signingConfig signingConfigs.debug
++        }
++    }
++    compileOptions {
++        sourceCompatibility JavaVersion.VERSION_17
++        targetCompatibility JavaVersion.VERSION_17
++    }
++    lint { abortOnError false; checkReleaseBuilds false }
++}
++
++// The CI uploads app/build/outputs/apk/release/*.apk, so the TV app's APK goes there too.
++tasks.register('copyTipApk', Copy) {
++    from layout.buildDirectory.dir('outputs/apk/release')
++    include '*.apk'
++    into rootProject.file('app/build/outputs/apk/release')
++    rename { 'filmovy-tip-tv.apk' }
++}
++afterEvaluate { tasks.named('assembleRelease') { finalizedBy 'copyTipApk' } }
+diff --git a/tip/src/main/AndroidManifest.xml b/tip/src/main/AndroidManifest.xml
+new file mode 100644
+index 0000000..efa4dff
+--- /dev/null
++++ b/tip/src/main/AndroidManifest.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-feature android:name="android.software.leanback" android:required="false" />
++    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
++    <queries>
++        <intent>
++            <action android:name="android.intent.action.VIEW" />
++            <data android:scheme="stremio" />
++        </intent>
++    </queries>
++    <application
++        android:label="Filmový tip"
++        android:icon="@drawable/icon"
++        android:banner="@drawable/banner"
++        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
++        <activity android:name=".MainActivity" android:exported="true"
++            android:screenOrientation="landscape" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
++            </intent-filter>
++        </activity>
++    </application>
++</manifest>
+diff --git a/tip/src/main/java/cz/filmovytip/tv/MainActivity.java b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
+new file mode 100644
+index 0000000..1da764f
+--- /dev/null
++++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
+@@ -0,0 +1,620 @@
++package cz.filmovytip.tv;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.ActivityNotFoundException;
++import android.content.Intent;
++import android.content.res.ColorStateList;
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.graphics.Color;
++import android.graphics.Typeface;
++import android.graphics.drawable.ColorDrawable;
++import android.graphics.drawable.GradientDrawable;
++import android.graphics.drawable.StateListDrawable;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++import android.util.LruCache;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.KeyEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.AbsListView;
++import android.widget.BaseAdapter;
++import android.widget.FrameLayout;
++import android.widget.GridView;
++import android.widget.HorizontalScrollView;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.text.Collator;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Comparator;
++import java.util.List;
++import java.util.Locale;
++import java.util.TreeMap;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/** Filmový tip TV: the ČSFD recommendations, filtered and sorted with the remote, opened in Stremio. */
++public class MainActivity extends Activity {
++    private static final String TAG = "FilmovyTip";
++    private static final String URL_CATALOG = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/catalog.json";
++    private static final String[] TABS = {"Tipy pro tebe", "Chci vidět", "Zopakuj si", "Vše"};
++    private static final String[] TYPES = {"Filmy i seriály", "Jen filmy", "Jen seriály"};
++    private static final String[] YEARS = {"Všechny roky", "2020 a novější", "2010–2019", "2000–2009", "1990–1999", "Starší než 1990"};
++    private static final int[] MIN_PCT = {0, 60, 70, 80, 90};
++    private static final String[] SORTS = {"Podle tipu %", "Podle ČSFD %", "Nejnovější", "Podle názvu"};
++    private static final int ACCENT = 0xFFFFC850, BG = 0xFF12131F, CARD = 0xFF1E2033, TEXT2 = 0xFFB4B7C9;
++
++    static final class Item {
++        String imdb, title, orig, kind, poster;
++        int year, mine, len, pct = -1;
++        double csfd = -1;
++        boolean want;
++        List<String> genres = new ArrayList<>(), countries = new ArrayList<>(), directors = new ArrayList<>(),
++                actors = new ArrayList<>(), pro = new ArrayList<>(), con = new ArrayList<>(), sim = new ArrayList<>();
++    }
++
++    private final Handler ui = new Handler(Looper.getMainLooper());
++    private final ExecutorService net = Executors.newFixedThreadPool(4);
++    private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
++        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
++    };
++
++    private List<Item> all = new ArrayList<>();
++    private final List<Item> shown = new ArrayList<>();
++    private String updated = "";
++    // Filters.
++    private int tab = 0, type = 0, years = 0, minPct = 0, sort = 0;
++    private boolean unseen = true;
++    private String genre = null, director = null;
++
++    private TextView[] tabViews;
++    private TextView bType, bGenre, bYear, bPct, bUnseen, bSort, bDirector, count;
++    private GridView grid;
++    private GridAdapter adapter;
++    private FrameLayout root;
++    private View detail;
++
++    @Override
++    protected void onCreate(Bundle b) {
++        super.onCreate(b);
++        root = new FrameLayout(this);
++        root.setBackgroundColor(BG);
++        root.addView(buildMain());
++        setContentView(root);
++        File cache = new File(getFilesDir(), "catalog.json");
++        if (cache.exists()) {
++            net.execute(() -> {
++                try {
++                    List<Item> items = parse(new String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8));
++                    ui.post(() -> setItems(items));
++                } catch (Exception e) {
++                    Log.w(TAG, "Cache unreadable", e);
++                }
++            });
++        } else {
++            count.setText("Načítám tipy…");
++        }
++        net.execute(() -> {
++            try {
++                String json = download(URL_CATALOG + "?t=" + (System.currentTimeMillis() / 3600_000L));
++                List<Item> items = parse(json);
++                try (FileOutputStream o = new FileOutputStream(cache)) {
++                    o.write(json.getBytes(StandardCharsets.UTF_8));
++                }
++                ui.post(() -> setItems(items));
++            } catch (Exception e) {
++                Log.w(TAG, "Download failed", e);
++                ui.post(() -> {
++                    if (all.isEmpty()) count.setText("Tipy se nepodařilo stáhnout. Zkontroluj připojení.");
++                });
++            }
++        });
++    }
++
++    @Override
++    protected void onDestroy() {
++        net.shutdownNow();
++        super.onDestroy();
++    }
++
++    // ------------------------------------------------------------------ layout
++
++    private int dp(float v) {
++        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
++    }
++
++    private TextView text(float sp, int color, boolean bold) {
++        TextView t = new TextView(this);
++        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
++        t.setTextColor(color);
++        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
++        return t;
++    }
++
++    private static GradientDrawable round(int color, float radius) {
++        GradientDrawable g = new GradientDrawable();
++        g.setColor(color);
++        g.setCornerRadius(radius);
++        return g;
++    }
++
++    /** A focusable pill: white with dark text when focused. */
++    private TextView button(String label, View.OnClickListener click) {
++        TextView t = text(15, Color.WHITE, false);
++        t.setText(label);
++        t.setPadding(dp(14), dp(6), dp(14), dp(6));
++        t.setFocusable(true);
++        t.setClickable(true);
++        t.setSingleLine(true);
++        StateListDrawable s = new StateListDrawable();
++        s.addState(new int[]{android.R.attr.state_focused}, round(Color.WHITE, dp(18)));
++        s.addState(new int[]{}, round(CARD, dp(18)));
++        t.setBackground(s);
++        t.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}},
++                new int[]{Color.BLACK, Color.WHITE}));
++        t.setOnClickListener(click);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
++                ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginEnd(dp(8));
++        t.setLayoutParams(lp);
++        return t;
++    }
++
++    private View buildMain() {
++        LinearLayout col = new LinearLayout(this);
++        col.setOrientation(LinearLayout.VERTICAL);
++        col.setPadding(dp(32), dp(18), dp(32), 0);
++
++        LinearLayout head = new LinearLayout(this);
++        head.setGravity(Gravity.CENTER_VERTICAL);
++        TextView title = text(24, Color.WHITE, true);
++        title.setText("Filmový tip");
++        head.addView(title);
++        count = text(14, TEXT2, false);
++        count.setPadding(dp(16), 0, 0, 0);
++        head.addView(count);
++        col.addView(head);
++
++        LinearLayout tabs = new LinearLayout(this);
++        tabs.setPadding(0, dp(10), 0, 0);
++        tabViews = new TextView[TABS.length];
++        for (int i = 0; i < TABS.length; i++) {
++            final int n = i;
++            tabViews[i] = button(TABS[i], v -> {
++                tab = n;
++                director = null;
++                apply(true);
++            });
++            tabs.addView(tabViews[i]);
++        }
++        col.addView(tabs);
++
++        LinearLayout filters = new LinearLayout(this);
++        filters.setPadding(0, dp(8), 0, dp(8));
++        bType = button("", v -> choose("Typ", TYPES, type, i -> type = i));
++        bGenre = button("", v -> chooseGenre());
++        bYear = button("", v -> choose("Rok", YEARS, years, i -> years = i));
++        String[] pcts = new String[MIN_PCT.length];
++        for (int i = 0; i < pcts.length; i++) pcts[i] = MIN_PCT[i] == 0 ? "Jakýkoli tip" : "Tip aspoň " + MIN_PCT[i] + " %";
++        bPct = button("", v -> choose("Minimální tip", pcts, minPct, i -> minPct = i));
++        bUnseen = button("", v -> {
++            unseen = !unseen;
++            apply(true);
++        });
++        bSort = button("", v -> choose("Řazení", SORTS, sort, i -> sort = i));
++        bDirector = button("", v -> {
++            director = null;
++            apply(true);
++        });
++        for (View v : new View[]{bType, bGenre, bYear, bPct, bUnseen, bSort, bDirector}) filters.addView(v);
++        HorizontalScrollView hs = new HorizontalScrollView(this);
++        hs.setHorizontalScrollBarEnabled(false);
++        hs.addView(filters);
++        col.addView(hs);
++
++        grid = new GridView(this);
++        grid.setNumColumns(7);
++        grid.setVerticalSpacing(dp(10));
++        grid.setHorizontalSpacing(dp(12));
++        grid.setPadding(dp(4), dp(4), dp(4), dp(16));
++        grid.setClipToPadding(false);
++        grid.setSelector(round(0x00000000, 0));
++        grid.setDrawSelectorOnTop(false);
++        adapter = new GridAdapter();
++        grid.setAdapter(adapter);
++        grid.setOnItemClickListener((p, v, pos, id) -> showDetail(shown.get(pos)));
++        col.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
++        updateLabels();
++        return col;
++    }
++
++    interface Pick { void set(int i); }
++
++    private void choose(String title, String[] options, int current, Pick pick) {
++        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
++                .setTitle(title)
++                .setSingleChoiceItems(options, current, (d, i) -> {
++                    pick.set(i);
++                    d.dismiss();
++                    apply(true);
++                })
++                .show();
++    }
++
++    private void chooseGenre() {
++        TreeMap<String, Integer> counts = new TreeMap<>(Collator.getInstance(new Locale("cs", "CZ")));
++        for (Item it : all) for (String g : it.genres) counts.merge(g, 1, Integer::sum);
++        List<String> names = new ArrayList<>();
++        names.add("Všechny žánry");
++        for (String g : counts.keySet()) if (counts.get(g) >= 10) names.add(g);
++        int cur = genre == null ? 0 : Math.max(0, names.indexOf(genre));
++        choose("Žánr", names.toArray(new String[0]), cur, i -> genre = i == 0 ? null : names.get(i));
++    }
++
++    private void updateLabels() {
++        for (int i = 0; i < tabViews.length; i++) {
++            tabViews[i].setTypeface(i == tab && director == null ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
++            tabViews[i].setText((i == tab && director == null ? "● " : "") + TABS[i]);
++        }
++        bType.setText(TYPES[type]);
++        bGenre.setText(genre == null ? "Všechny žánry" : genre);
++        bYear.setText(YEARS[years]);
++        bPct.setText(MIN_PCT[minPct] == 0 ? "Jakýkoli tip" : "Tip aspoň " + MIN_PCT[minPct] + " %");
++        bUnseen.setText(unseen ? "✓ Jen nezhlédnuté" : "I zhlédnuté");
++        bUnseen.setVisibility(tab == 3 || director != null ? View.VISIBLE : View.GONE);
++        bSort.setText(SORTS[sort]);
++        bDirector.setText("Režie: " + director + "  ✕");
++        bDirector.setVisibility(director == null ? View.GONE : View.VISIBLE);
++    }
++
++    // ------------------------------------------------------------------ data
++
++    private void setItems(List<Item> items) {
++        all = items;
++        apply(false);
++    }
++
++    private boolean matches(Item it) {
++        if (director != null) {
++            if (!it.directors.contains(director)) return false;
++            if (unseen && it.mine > 0) return false;
++        } else {
++            switch (tab) {
++                case 0: if (it.mine > 0 || it.pct < 0) return false; break;
++                case 1: if (!it.want || it.mine > 0) return false; break;
++                case 2: if (it.mine < 4) return false; break;
++                default: if (unseen && it.mine > 0) return false;
++            }
++        }
++        if (type == 1 && !it.kind.equals("movie")) return false;
++        if (type == 2 && !it.kind.equals("series")) return false;
++        if (genre != null && !it.genres.contains(genre)) return false;
++        int y = it.year;
++        switch (years) {
++            case 1: if (y < 2020) return false; break;
++            case 2: if (y < 2010 || y > 2019) return false; break;
++            case 3: if (y < 2000 || y > 2009) return false; break;
++            case 4: if (y < 1990 || y > 1999) return false; break;
++            case 5: if (y >= 1990 || y == 0) return false; break;
++            default: break;
++        }
++        return MIN_PCT[minPct] == 0 || it.pct >= MIN_PCT[minPct];
++    }
++
++    private void apply(boolean scrollTop) {
++        shown.clear();
++        for (Item it : all) if (matches(it)) shown.add(it);
++        Comparator<Item> c;
++        switch (sort) {
++            case 1: c = (a, b) -> Double.compare(b.csfd, a.csfd); break;
++            case 2: c = (a, b) -> Integer.compare(b.year, a.year); break;
++            case 3:
++                Collator col = Collator.getInstance(new Locale("cs", "CZ"));
++                c = (a, b) -> col.compare(a.title, b.title);
++                break;
++            default: c = (a, b) -> a.pct != b.pct ? Integer.compare(b.pct, a.pct) : Double.compare(b.csfd, a.csfd);
++        }
++        Collections.sort(shown, c);
++        adapter.notifyDataSetChanged();
++        if (scrollTop) grid.setSelection(0);
++        updateLabels();
++        count.setText(all.isEmpty() ? "Načítám tipy…" : shown.size() + " titulů" + (updated.isEmpty() ? "" : " · data z " + updated));
++    }
++
++    private List<Item> parse(String json) throws Exception {
++        JSONObject o = new JSONObject(json);
++        String up = o.optString("updated", "");
++        JSONArray a = o.getJSONArray("items");
++        List<Item> out = new ArrayList<>(a.length());
++        for (int i = 0; i < a.length(); i++) {
++            JSONObject x = a.optJSONObject(i);
++            if (x == null) continue;
++            Item it = new Item();
++            it.imdb = x.optString("i", "");
++            if (!it.imdb.startsWith("tt")) continue;
++            it.title = x.optString("t", "");
++            it.orig = x.optString("ot", "");
++            it.kind = x.optString("k", "movie");
++            it.poster = x.optString("p", "");
++            it.year = x.optInt("y", 0);
++            it.mine = x.optInt("m", 0);
++            it.len = x.optInt("len", 0);
++            it.pct = x.isNull("pct") ? -1 : (int) Math.round(x.optDouble("pct", -1));
++            it.csfd = x.isNull("r") ? -1 : x.optDouble("r", -1);
++            it.want = x.optInt("wt", 0) == 1;
++            list(x, "g", it.genres);
++            list(x, "c", it.countries);
++            list(x, "d", it.directors);
++            list(x, "a", it.actors);
++            list(x, "pro", it.pro);
++            list(x, "con", it.con);
++            list(x, "sim", it.sim);
++            out.add(it);
++        }
++        ui.post(() -> updated = up);
++        return out;
++    }
++
++    private static void list(JSONObject o, String k, List<String> into) {
++        JSONArray a = o.optJSONArray(k);
++        if (a != null) for (int i = 0; i < a.length(); i++) {
++            String s = a.optString(i, "");
++            if (!s.isEmpty()) into.add(s);
++        }
++    }
++
++    private static byte[] fetch(String url) throws Exception {
++        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
++        c.setConnectTimeout(10000);
++        c.setReadTimeout(20000);
++        try (InputStream in = c.getInputStream()) {
++            ByteArrayOutputStream out = new ByteArrayOutputStream();
++            byte[] buf = new byte[16384];
++            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
++            return out.toByteArray();
++        } finally {
++            c.disconnect();
++        }
++    }
++
++    private static String download(String url) throws Exception {
++        return new String(fetch(url), StandardCharsets.UTF_8);
++    }
++
++    private void loadImage(ImageView v, String url) {
++        v.setTag(url);
++        Bitmap cached = url.isEmpty() ? null : images.get(url);
++        v.setImageBitmap(cached);
++        if (cached != null || url.isEmpty()) return;
++        net.execute(() -> {
++            try {
++                if (!url.equals(v.getTag())) return;
++                byte[] data = fetch(url);
++                Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
++                if (b == null) return;
++                images.put(url, b);
++                ui.post(() -> {
++                    if (url.equals(v.getTag())) v.setImageBitmap(b);
++                });
++            } catch (Exception e) {
++                Log.d(TAG, "No poster " + url + ": " + e);
++            }
++        });
++    }
++
++    private static String score(Item it) {
++        if (it.mine > 0) return "Moje ★" + it.mine;
++        if (it.pct >= 0) return "Tip " + it.pct + " %";
++        return "";
++    }
++
++    // ------------------------------------------------------------------ grid
++
++    private final class GridAdapter extends BaseAdapter {
++        @Override public int getCount() { return shown.size(); }
++        @Override public Object getItem(int p) { return shown.get(p); }
++        @Override public long getItemId(int p) { return p; }
++
++        @Override
++        public View getView(int p, View convert, ViewGroup parent) {
++            LinearLayout cell = (LinearLayout) convert;
++            if (cell == null) {
++                cell = new LinearLayout(MainActivity.this);
++                cell.setOrientation(LinearLayout.VERTICAL);
++                cell.setPadding(dp(4), dp(4), dp(4), dp(6));
++                StateListDrawable s = new StateListDrawable();
++                GradientDrawable on = round(0x33FFFFFF, dp(10));
++                on.setStroke(dp(3), ACCENT);
++                s.addState(new int[]{android.R.attr.state_selected}, on);
++                s.addState(new int[]{android.R.attr.state_pressed}, on);
++                s.addState(new int[]{}, new ColorDrawable(0));
++                cell.setBackground(s);
++                ImageView img = new ImageView(MainActivity.this);
++                img.setScaleType(ImageView.ScaleType.CENTER_CROP);
++                img.setBackground(round(CARD, dp(6)));
++                img.setClipToOutline(true);
++                cell.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
++                TextView t = text(13, Color.WHITE, true);
++                t.setSingleLine(true);
++                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
++                t.setPadding(dp(2), dp(4), dp(2), 0);
++                cell.addView(t);
++                TextView m = text(11, TEXT2, false);
++                m.setSingleLine(true);
++                m.setPadding(dp(2), 0, dp(2), 0);
++                cell.addView(m);
++                cell.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
++                        ViewGroup.LayoutParams.WRAP_CONTENT));
++            }
++            Item it = shown.get(p);
++            loadImage((ImageView) cell.getChildAt(0), it.poster);
++            ((TextView) cell.getChildAt(1)).setText(it.title);
++            String sc = score(it);
++            ((TextView) cell.getChildAt(2)).setText((sc.isEmpty() ? "" : sc + " · ") + (it.year > 0 ? it.year : ""));
++            return cell;
++        }
++    }
++
++    // ------------------------------------------------------------------ detail
++
++    private void showDetail(Item it) {
++        closeDetail();
++        ScrollView sv = new ScrollView(this);
++        sv.setBackgroundColor(0xF20C0D16);
++        LinearLayout row = new LinearLayout(this);
++        row.setPadding(dp(48), dp(32), dp(48), dp(32));
++        sv.addView(row);
++
++        ImageView img = new ImageView(this);
++        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
++        img.setBackground(round(CARD, dp(8)));
++        img.setClipToOutline(true);
++        loadImage(img, it.poster);
++        row.addView(img, new LinearLayout.LayoutParams(dp(220), dp(312)));
++
++        LinearLayout info = new LinearLayout(this);
++        info.setOrientation(LinearLayout.VERTICAL);
++        info.setPadding(dp(32), 0, 0, 0);
++        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
++
++        TextView t = text(28, Color.WHITE, true);
++        t.setText(it.title);
++        info.addView(t);
++        if (!it.orig.isEmpty() && !it.orig.equals(it.title)) {
++            TextView o = text(15, TEXT2, false);
++            o.setText(it.orig);
++            info.addView(o);
++        }
++        List<String> meta = new ArrayList<>();
++        meta.add(it.kind.equals("series") ? "Seriál" : "Film");
++        meta.addAll(it.genres);
++        if (it.year > 0) meta.add(String.valueOf(it.year));
++        if (!it.countries.isEmpty()) meta.add(String.join(" / ", it.countries));
++        if (it.len > 0) meta.add(it.len + " min");
++        TextView m = text(15, TEXT2, false);
++        m.setText(String.join(" · ", meta));
++        m.setPadding(0, dp(6), 0, 0);
++        info.addView(m);
++
++        List<String> scores = new ArrayList<>();
++        if (it.pct >= 0) scores.add("Tip " + it.pct + " %");
++        if (it.csfd >= 0) scores.add("ČSFD " + String.format(Locale.ROOT, "%.0f", it.csfd) + " %");
++        if (it.mine > 0) scores.add("Moje hodnocení " + "★★★★★".substring(0, Math.min(5, it.mine)));
++        TextView s = text(20, ACCENT, true);
++        s.setText(String.join("   ", scores));
++        s.setPadding(0, dp(10), 0, dp(4));
++        info.addView(s);
++
++        if (!it.directors.isEmpty()) info.addView(line("Režie: ", String.join(", ", it.directors)));
++        if (!it.actors.isEmpty()) info.addView(line("Hrají: ", String.join(", ", it.actors)));
++        if (!it.pro.isEmpty()) {
++            info.addView(heading("Proč se ti to bude líbit"));
++            for (String p : it.pro) info.addView(bullet("+ ", p, 0xFF8FE388));
++        }
++        if (!it.con.isEmpty()) {
++            info.addView(heading("Ale pozor"));
++            for (String p : it.con) info.addView(bullet("– ", p, 0xFFFF9A8A));
++        }
++        if (!it.sim.isEmpty()) {
++            info.addView(heading("Podobné, které jsi viděl"));
++            info.addView(bullet("", String.join(" · ", it.sim), TEXT2));
++        }
++
++        LinearLayout buttons = new LinearLayout(this);
++        buttons.setPadding(0, dp(18), 0, 0);
++        TextView play = button("▶  Přehrát ve Stremiu", v -> play(it));
++        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        buttons.addView(play);
++        if (!it.directors.isEmpty()) {
++            String d = it.directors.get(0);
++            buttons.addView(button("Další od: " + d, v -> {
++                director = d;
++                unseen = false;
++                closeDetail();
++                apply(true);
++            }));
++        }
++        buttons.addView(button("Zpět", v -> closeDetail()));
++        info.addView(buttons);
++
++        detail = sv;
++        root.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        play.requestFocus();
++    }
++
++    private TextView line(String label, String value) {
++        TextView t = text(15, Color.WHITE, false);
++        t.setText(label + value);
++        t.setPadding(0, dp(3), 0, 0);
++        return t;
++    }
++
++    private TextView heading(String s) {
++        TextView t = text(16, Color.WHITE, true);
++        t.setText(s);
++        t.setPadding(0, dp(12), 0, dp(2));
++        return t;
++    }
++
++    private TextView bullet(String mark, String s, int color) {
++        TextView t = text(15, color, false);
++        t.setText(mark + s);
++        t.setPadding(dp(4), dp(2), 0, 0);
++        return t;
++    }
++
++    private void closeDetail() {
++        if (detail != null) {
++            root.removeView(detail);
++            detail = null;
++            grid.requestFocus();
++        }
++    }
++
++    private void play(Item it) {
++        String uri = "stremio:///detail/" + it.kind + "/" + it.imdb + (it.kind.equals("movie") ? "/" + it.imdb : "");
++        try {
++            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++        } catch (ActivityNotFoundException e) {
++            Toast.makeText(this, "Stremio není nainstalované", Toast.LENGTH_LONG).show();
++        }
++    }
++
++    @Override
++    public boolean onKeyDown(int keyCode, KeyEvent event) {
++        if (keyCode == KeyEvent.KEYCODE_BACK) {
++            if (detail != null) {
++                closeDetail();
++                return true;
++            }
++            if (director != null) {
++                director = null;
++                apply(true);
++                return true;
++            }
++        }
++        return super.onKeyDown(keyCode, event);
++    }
++}
+diff --git a/tip/src/main/res/drawable-nodpi/banner.png b/tip/src/main/res/drawable-nodpi/banner.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..a80b356c89844bebd2b207449a9627f77a93f4ad
+GIT binary patch
+literal 5655
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/tip/src/main/res/drawable-nodpi/icon.png b/tip/src/main/res/drawable-nodpi/icon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..42563024739cd3547a175c34459055f6ce7a53d8
+GIT binary patch
+literal 923
+zcmeAS@N?(olHy`uVBq!ia0vp^2SAvE2}s`E_d9@rfjP<3#WAE}&fD7?yW~<u8XnfG
+zC~+NBi*wYucI}Wh$IGOx_Zk)MHQb1fT(a?k+YzIqWtqWInjBnVT?$Fb;=xNdi=KS+
+zVSl&ree?6dZEyCcPuu+d=G~O({qJMuJc!Ys`*&JG<BB}ppQ;u{tV)3jLaa&~9aQ`z
+zI+-SF2*8L41tIkwmqrhf4j`c;&?)S;$U%k61xAQ<9N|<3YXuVAE{|G}v;qxbRVq9L
+z(JIn$glVEhB9c}vm!w9IIR-#maaeuF>g~y+)$i~9|8qGv{m19_`Eqx6|9L)t&!=B+
+z`Rjgu+u|L+zxMt5`~PngFsQ#_{rA=I=I8c|n^iXIJ)K-zCMSwy*g`yXgF8*)Ma$f6
+za{i4oRybH21~g7vdpuY{P3wYRTi}Ag|C-55=dYKu|M_9@|F?H->wmrJHos@}KKK6r
+zx4);ySAVtte=9tH-{(IsH(zd;W58E=sLZr%e(`7T5;NAMMNDhWU)=a?JCSK(go2t?
+z;^q32miL7<1%yR2_BtNl*T+;C@LTIbjlD;VXQPD%_mPi&H+CGH|Gu;B&wH72efc|k
+zYYLk6e>_f)uls)TuyoDA$2Y<o&9=Nfo_MpWVe?NZV3-+R<c#jCa-6o7-C{N{UM_rl
+z|7(eZ%(Z=7B{vv!qWKHVKz{ToITXhC`SsPu`FX$0gXeDetRZk*`@)X->k%${&1?0o
+z6zKe{c-Bv@UkXGzfMIlRL2|r1*j+B_XV#nX1KDwn$NtvLecuU+E|Asv7dAexRswnS
+zr&*l^*O8B0ChwlVuJK>upd!}M>35^5xvy4My{GwBcw>#Uy$q{T<hpk;Tf!e)_*QyI
+mq7ON-5QyvnNoR#x|JeQ=RCmi{;_(M&ItEWyKbLh*2~7af1ACkR
+
+literal 0
+HcmV?d00001
+
