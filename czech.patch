@@ -4268,10 +4268,10 @@ index fea294f..e635033 100644
 +include ':app', ':tip'
 diff --git a/tip/build.gradle b/tip/build.gradle
 new file mode 100644
-index 0000000..3f4d2ab
+index 0000000..6f00a14
 --- /dev/null
 +++ b/tip/build.gradle
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,39 @@
 +plugins { id 'com.android.application' }
 +
 +android {
@@ -4306,7 +4306,11 @@ index 0000000..3f4d2ab
 +    into rootProject.file('app/build/outputs/apk/release')
 +    rename { 'filmovy-tip-tv.apk' }
 +}
-+afterEvaluate { tasks.named('assembleRelease') { finalizedBy 'copyTipApk' } }
++afterEvaluate {
++    tasks.named('assembleRelease') { finalizedBy 'copyTipApk' }
++    // Copy only after the launcher's own APK is done, so the two never write that folder at the same time.
++    tasks.named('copyTipApk') { mustRunAfter ':app:assembleRelease', ':app:createReleaseApkListingFileRedirect', ':app:packageRelease' }
++}
 diff --git a/tip/src/main/AndroidManifest.xml b/tip/src/main/AndroidManifest.xml
 new file mode 100644
 index 0000000..efa4dff
