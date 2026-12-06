@@ -657,7 +657,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..d21485d 100644
+index a7425a2..95fdfa2 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -686,7 +686,7 @@ index a7425a2..d21485d 100644
 -    private static final String[] TAB_IDS = {RecentStore.TAB, Trending.TRENDING, Trending.INDIA};
 -    private static final int TAB_TRENDING = 1, MIN_CONTINUE = 10, MAX_CONTINUE = 16, MAX_YOUTUBE = 2;
 +    /** The For You tabs, left to right (the layout's tab views are in the same order, see tabs). */
-+    private static final String[] TAB_IDS = {Trending.KIDS_SERIES, Trending.KIDS_MOVIES, Trending.MOVIES_NEW,
++    private static final String[] TAB_IDS = {Trending.TIPS, Trending.WANT, Trending.REWATCH, Trending.KIDS_SERIES, Trending.KIDS_MOVIES, Trending.MOVIES_NEW,
 +            Trending.MOVIES_TOP, Trending.SERIES_NEW, Trending.SERIES_TOP, Trending.CINEMA};
 +    /**
 +     * TAB_TRENDING: the tab the section opens on. TAB_CONTINUE: Continue is no longer a tab (its titles still feed the
@@ -746,7 +746,7 @@ index a7425a2..d21485d 100644
  
      // Focus.
      private int zone = Z_DOCK, iconIdx = P_INPUTS, dockIdx = 0, gridIdx = 0;
-@@ -234,24 +246,24 @@ public class HomeActivity extends Activity {
+@@ -234,24 +246,25 @@ public class HomeActivity extends Activity {
          channelsBox = findViewById(R.id.channels);
          title = findViewById(R.id.title);
          info = findViewById(R.id.info);
@@ -756,7 +756,8 @@ index a7425a2..d21485d 100644
          picksRow = findViewById(R.id.picks);
          ring = findViewById(R.id.ring);
 -        tabs = new TextView[]{findViewById(R.id.tab_recent), findViewById(R.id.tab_trending), findViewById(R.id.tab_india)};
-+        tabs = new TextView[]{findViewById(R.id.tab_kids_series), findViewById(R.id.tab_kids_movies),
++        tabs = new TextView[]{findViewById(R.id.tab_tips), findViewById(R.id.tab_want), findViewById(R.id.tab_rewatch),
++                findViewById(R.id.tab_kids_series), findViewById(R.id.tab_kids_movies),
 +                findViewById(R.id.tab_movies_new), findViewById(R.id.tab_movies_top), findViewById(R.id.tab_series_new),
 +                findViewById(R.id.tab_series_top), findViewById(R.id.tab_cinema)};
          icons = new ImageView[]{findViewById(R.id.icon_cc), findViewById(R.id.icon_inputs), findViewById(R.id.icon_wifi),
@@ -775,7 +776,7 @@ index a7425a2..d21485d 100644
          weatherLine = weather.cached();
          day = isDayNow();
          theme = Theme.of(day);
-@@ -310,7 +322,6 @@ public class HomeActivity extends Activity {
+@@ -310,7 +323,6 @@ public class HomeActivity extends Activity {
          bigWeather.setTextColor(theme.text2);
          bigRule.setBackgroundColor((theme.text2 & 0x00FFFFFF) | 0x66000000);
          allAppsLabel.setTextColor(theme.text);
@@ -783,7 +784,7 @@ index a7425a2..d21485d 100644
          GradientDrawable band = new GradientDrawable();
          band.setCornerRadius(px(30));
          band.setColor(theme.band);
-@@ -319,10 +330,10 @@ public class HomeActivity extends Activity {
+@@ -319,10 +331,10 @@ public class HomeActivity extends Activity {
          moveHint.setTextColor(theme.text);
          moveHint.setBackground(rounded(theme.menuBg, theme.menuStroke, 14));
          ring.setDay(day);
@@ -797,7 +798,7 @@ index a7425a2..d21485d 100644
              chanSignature = "";
              showChannels(appChannels);
          }
-@@ -357,9 +368,9 @@ public class HomeActivity extends Activity {
+@@ -357,9 +369,9 @@ public class HomeActivity extends Activity {
              tabs[i].setVisibility(picksFor(i).isEmpty() ? View.GONE : View.VISIBLE);
              tabs[i].setTextColor(f ? theme.iconFocusFg : selected ? theme.text : theme.text2);
              tabs[i].setFontVariationSettings(selected ? "'wght' 600" : "'wght' 400");
@@ -809,7 +810,7 @@ index a7425a2..d21485d 100644
      }
  
      /**
-@@ -392,7 +403,7 @@ public class HomeActivity extends Activity {
+@@ -392,7 +404,7 @@ public class HomeActivity extends Activity {
          SpannableStringBuilder b = new SpannableStringBuilder(time);
          b.setSpan(new ForegroundColorSpan(theme.text), 0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
          b.setSpan(new StyleSpan(Typeface.BOLD), 0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -818,7 +819,7 @@ index a7425a2..d21485d 100644
          if (weatherLine != null) b.append("  ·  ").append(weatherLine);
          info.setTextColor(theme.text2);
          info.setText(b);
-@@ -400,41 +411,9 @@ public class HomeActivity extends Activity {
+@@ -400,41 +412,9 @@ public class HomeActivity extends Activity {
          bigTime.setText(DateFormat.format(h24 ? "HH:mm" : "h:mm", now));
          bigAmPm.setText(h24 ? "" : DateFormat.format("a", now));
          bigAmPm.setVisibility(h24 ? View.GONE : View.VISIBLE);
@@ -861,7 +862,7 @@ index a7425a2..d21485d 100644
      }
  
      private void onMinute() {
-@@ -443,11 +422,11 @@ public class HomeActivity extends Activity {
+@@ -443,11 +423,11 @@ public class HomeActivity extends Activity {
          boolean nowDay = isDayNow();
          if (nowDay != day) { day = nowDay; applyTheme(); }
          // New picks on the hour, but never while you're looking through them.
@@ -875,7 +876,7 @@ index a7425a2..d21485d 100644
  
      private boolean isDayNow() {
          int mode = prefs.getInt("appearance", 0);
-@@ -480,11 +459,28 @@ public class HomeActivity extends Activity {
+@@ -480,11 +460,28 @@ public class HomeActivity extends Activity {
          List<String> dockPkgs = new ArrayList<>();
          String savedDock = prefs.getString("order_dock", null);
          if (savedDock != null) dockPkgs.addAll(Arrays.asList(savedDock.split(",")));
@@ -908,7 +909,7 @@ index a7425a2..d21485d 100644
          }
          all.removeAll(docked);
          List<String> savedApps = Arrays.asList(prefs.getString("order_apps", "").split(","));
-@@ -495,6 +491,9 @@ public class HomeActivity extends Activity {
+@@ -495,6 +492,9 @@ public class HomeActivity extends Activity {
              if (ib < 0) ib = Integer.MAX_VALUE;
              return ia != ib ? Integer.compare(ia, ib) : a.label.compareToIgnoreCase(b.label);
          });
@@ -918,7 +919,7 @@ index a7425a2..d21485d 100644
          while (docked.size() < DOCK_SIZE && !all.isEmpty()) docked.add(all.remove(0));
          apps.clear();
          apps.addAll(docked);
-@@ -503,6 +502,22 @@ public class HomeActivity extends Activity {
+@@ -503,6 +503,22 @@ public class HomeActivity extends Activity {
          Log.i(TAG, "apps=" + apps.size() + " dock=" + dockCount);
      }
  
@@ -941,7 +942,7 @@ index a7425a2..d21485d 100644
      private void reloadApps() {
          endMove(false);
          loadApps();
-@@ -607,28 +622,9 @@ public class HomeActivity extends Activity {
+@@ -607,28 +623,9 @@ public class HomeActivity extends Activity {
          });
      }
  
@@ -972,7 +973,7 @@ index a7425a2..d21485d 100644
          {
              {
                  StringBuilder sig = new StringBuilder();
-@@ -670,15 +666,7 @@ public class HomeActivity extends Activity {
+@@ -670,15 +667,7 @@ public class HomeActivity extends Activity {
              header.setOrientation(LinearLayout.HORIZONTAL);
              header.setGravity(android.view.Gravity.CENTER_VERTICAL);
              header.setPadding(px(40), 0, px(40), 0);
@@ -989,7 +990,7 @@ index a7425a2..d21485d 100644
                  ImageView icon = new ImageView(this);
                  try {
                      // App icons can be 512 px; keep a 20 dp copy.
-@@ -759,12 +747,11 @@ public class HomeActivity extends Activity {
+@@ -759,12 +748,11 @@ public class HomeActivity extends Activity {
          layoutPage();
      }
  
@@ -1004,7 +1005,7 @@ index a7425a2..d21485d 100644
          FrameLayout card = new FrameLayout(this);
          card.setBackground(rounded(theme.tileBg, 0, 10));
          final float r = px(10);
-@@ -777,10 +764,9 @@ public class HomeActivity extends Activity {
+@@ -777,10 +765,9 @@ public class HomeActivity extends Activity {
          card.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
          if (p.image != null && p.image.isFile()) {
              final File f = p.image;
@@ -1018,7 +1019,7 @@ index a7425a2..d21485d 100644
                  if (b != null) runOnUiThread(() -> img.setImageBitmap(b));
              });
          } else if (p.pkg != null) {
-@@ -801,73 +787,6 @@ public class HomeActivity extends Activity {
+@@ -801,73 +788,6 @@ public class HomeActivity extends Activity {
          return card;
      }
  
@@ -1092,7 +1093,7 @@ index a7425a2..d21485d 100644
      private void styleChannels() {
          for (int i = 0; i < channelsBox.getChildCount(); i++) {
              View row = channelsBox.getChildAt(i);
-@@ -882,11 +801,29 @@ public class HomeActivity extends Activity {
+@@ -882,11 +802,29 @@ public class HomeActivity extends Activity {
  
      private void loadPicks() {
          recentPicks = continuePicks(RecentStore.load(this), watchNextPicks);
@@ -1125,7 +1126,7 @@ index a7425a2..d21485d 100644
  
      /**
       * Continue: what apps put on Android's Watch Next list (Netflix, Prime Video…, opening the right episode) plus what
-@@ -900,7 +837,7 @@ public class HomeActivity extends Activity {
+@@ -900,7 +838,7 @@ public class HomeActivity extends Activity {
          for (Trending.Pick p : watchNext) if (!hidden.contains(continueKey(p))) wnShown.add(p);
          watchNext = wnShown;
          // An app's Watch Next entries (they open the right episode) win over what we saw it play, unless it played
@@ -1134,7 +1135,7 @@ index a7425a2..d21485d 100644
          Map<String, Long> newest = new java.util.HashMap<>();
          for (Trending.Pick p : watchNext) newest.merge(p.pkg, p.at, Math::max);
          List<Trending.Pick> all = new ArrayList<>(watchNext);
-@@ -924,7 +861,7 @@ public class HomeActivity extends Activity {
+@@ -924,7 +862,7 @@ public class HomeActivity extends Activity {
      }
  
      /**
@@ -1143,7 +1144,7 @@ index a7425a2..d21485d 100644
       * 4 an hour come round every 6 hours (when the list is refreshed anyway). The row shows 12 of them, which keeps
       * the posters in memory the same as before.
       */
-@@ -932,46 +869,59 @@ public class HomeActivity extends Activity {
+@@ -932,46 +870,59 @@ public class HomeActivity extends Activity {
          if (all.isEmpty()) return all;
          int start = (int) ((Trending.localHour() * Trending.SHOWN) % all.size());
          List<Trending.Pick> out = new ArrayList<>();
@@ -1216,7 +1217,7 @@ index a7425a2..d21485d 100644
          final float r = px(14);
          card.setOutlineProvider(new ViewOutlineProvider() {
              @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
-@@ -981,52 +931,51 @@ public class HomeActivity extends Activity {
+@@ -981,52 +932,51 @@ public class HomeActivity extends Activity {
          ImageView back = new ImageView(this);
          back.setTag("backdrop");
          back.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1291,7 +1292,7 @@ index a7425a2..d21485d 100644
          ml.topMargin = px(2);
          ml.leftMargin = px(2);
          item.addView(meta, ml);
-@@ -1034,38 +983,107 @@ public class HomeActivity extends Activity {
+@@ -1034,38 +984,107 @@ public class HomeActivity extends Activity {
          return item;
      }
  
@@ -1415,7 +1416,7 @@ index a7425a2..d21485d 100644
       * size in the middle, instead of the small banner stretched across the card.
       */
      private void showAppLogo(View card, ImageView v, String pkg) {
-@@ -1094,27 +1112,70 @@ public class HomeActivity extends Activity {
+@@ -1094,27 +1113,70 @@ public class HomeActivity extends Activity {
                  Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
      }
  
@@ -1495,7 +1496,7 @@ index a7425a2..d21485d 100644
          o.inPreferredConfig = Bitmap.Config.RGB_565;
          return BitmapFactory.decodeFile(f.getPath(), o);
      }
-@@ -1152,7 +1213,7 @@ public class HomeActivity extends Activity {
+@@ -1152,7 +1214,7 @@ public class HomeActivity extends Activity {
                  List<Trending.Pick> merged = continuePicks(RecentStore.load(this), watchNextPicks);
                  if (!sameKeys(recentPicks, merged)) {
                      recentPicks = merged;
@@ -1504,7 +1505,7 @@ index a7425a2..d21485d 100644
                      else styleTop();
                  }
              });
-@@ -1166,14 +1227,13 @@ public class HomeActivity extends Activity {
+@@ -1166,14 +1228,13 @@ public class HomeActivity extends Activity {
      }
  
      private void onPicks(List<Trending.Pick> all) {
@@ -1522,7 +1523,7 @@ index a7425a2..d21485d 100644
              tabIdx = TAB_TRENDING;
              buildPicksRow(0);
          } else styleTop();
-@@ -1490,6 +1550,27 @@ public class HomeActivity extends Activity {
+@@ -1490,6 +1551,27 @@ public class HomeActivity extends Activity {
  
      /** Opens a pick or channel card: through the app's own link to that title when it gave one, else the app. */
      private void openPick(Trending.Pick p) {
@@ -1550,7 +1551,7 @@ index a7425a2..d21485d 100644
          if (p.intentUri != null) {
              try {
                  startActivity(Intent.parseUri(p.intentUri, Intent.URI_INTENT_SCHEME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-@@ -1498,17 +1579,25 @@ public class HomeActivity extends Activity {
+@@ -1498,17 +1580,25 @@ public class HomeActivity extends Activity {
                  Log.w(TAG, "Link failed, opening the app: " + ex.getClass().getSimpleName());
              }
          }
@@ -1585,7 +1586,7 @@ index a7425a2..d21485d 100644
      }
  
      private void back() {
-@@ -1542,7 +1631,7 @@ public class HomeActivity extends Activity {
+@@ -1542,7 +1632,7 @@ public class HomeActivity extends Activity {
          beforeMove = new ArrayList<>(apps);
          ring.setMoving(true);
          refocusMoving();
@@ -1594,7 +1595,7 @@ index a7425a2..d21485d 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -1752,7 +1841,7 @@ public class HomeActivity extends Activity {
+@@ -1752,7 +1842,7 @@ public class HomeActivity extends Activity {
          n = 1;
          for (TvInputInfo i : av) addInput(av.size() == 1 ? "AV" : fixLabel(label(i), "AV " + n++), tim, i, passthrough(i));
          final TvInputInfo tunerInfo = tuner;
@@ -1603,7 +1604,7 @@ index a7425a2..d21485d 100644
              if (tunerInfo != null) {
                  Intent v = new Intent(Intent.ACTION_VIEW);
                  v.setDataAndType(TvContract.buildChannelsUriForInput(tunerInfo.getId()), "vnd.android.cursor.dir/channel");
-@@ -1801,29 +1890,29 @@ public class HomeActivity extends Activity {
+@@ -1801,29 +1891,29 @@ public class HomeActivity extends Activity {
          if (name.isEmpty() || name.contains("HW") || name.contains("/")) return null;
          int state;
          try { state = tim.getInputState(device.getId()); } catch (Exception e) { return name; }
@@ -1640,7 +1641,7 @@ index a7425a2..d21485d 100644
          menuClosed = () -> { SleepService.learn(null); focusTop(P_CONTROL); };
          showMenu(360);
          SleepService.learn(code -> {
-@@ -1834,17 +1923,17 @@ public class HomeActivity extends Activity {
+@@ -1834,17 +1924,17 @@ public class HomeActivity extends Activity {
      /** What the button does: an app, Inputs, Talkies, nothing, or its normal job. */
      private void openKeyActions(int code) {
          menuClosed = null;
@@ -1664,7 +1665,7 @@ index a7425a2..d21485d 100644
          for (AppEntry a : apps) addRow(a.label, null, () -> setKey(code, RemoteKeys.APP + a.pkg), false);
          showMenu(360);
      }
-@@ -1866,7 +1955,7 @@ public class HomeActivity extends Activity {
+@@ -1866,7 +1956,7 @@ public class HomeActivity extends Activity {
          background.execute(() -> {
              String st;
              if (Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 0) {
@@ -1673,7 +1674,7 @@ index a7425a2..d21485d 100644
              } else {
                  boolean listening;
                  try (java.net.Socket sock = new java.net.Socket()) {
-@@ -1875,7 +1964,7 @@ public class HomeActivity extends Activity {
+@@ -1875,7 +1965,7 @@ public class HomeActivity extends Activity {
                  } catch (Exception e) {
                      listening = false;
                  }
@@ -1682,7 +1683,7 @@ index a7425a2..d21485d 100644
              }
              final String r = st;
              runOnUiThread(() -> done.accept(r));
-@@ -1883,20 +1972,20 @@ public class HomeActivity extends Activity {
+@@ -1883,20 +1973,20 @@ public class HomeActivity extends Activity {
      }
  
      private void openNetworkDebugging() {
@@ -1707,7 +1708,7 @@ index a7425a2..d21485d 100644
          showMenu(460);
      }
  
-@@ -1920,11 +2009,11 @@ public class HomeActivity extends Activity {
+@@ -1920,11 +2010,11 @@ public class HomeActivity extends Activity {
          beginMenu(P_CONTROL, a.label);
          menuTile = tile;
          menuClosed = () -> { if (z == Z_DOCK) focusDock(di); else focusGrid(gi); };
@@ -1722,7 +1723,7 @@ index a7425a2..d21485d 100644
                  Uri.parse("package:" + a.pkg))), false);
          showMenu(240);
      }
-@@ -1942,7 +2031,7 @@ public class HomeActivity extends Activity {
+@@ -1942,7 +2032,7 @@ public class HomeActivity extends Activity {
  
      /** The focused Continue card (Continue tab or the Watch Next row), or null. */
      private Trending.Pick continueCard() {
@@ -1731,7 +1732,7 @@ index a7425a2..d21485d 100644
          if (zone == Z_CHAN && chanIdx < chanRows.size() && Channels.WATCH_NEXT.equals(chanRows.get(chanIdx).key)) {
              List<Trending.Pick> items = chanRows.get(chanIdx).items;
              if (!items.isEmpty()) return items.get(Math.min(chanCol[chanIdx], items.size() - 1));
-@@ -1959,9 +2048,9 @@ public class HomeActivity extends Activity {
+@@ -1959,9 +2049,9 @@ public class HomeActivity extends Activity {
          beginMenu(P_CONTROL, p.title);
          menuTile = z == Z_PICKS ? picksRow.anchorCard() : chanCards.get(r).get(c);
          menuClosed = () -> { if (z == Z_PICKS) focusPicks(anchor); else focusChan(r, c); };
@@ -1743,7 +1744,7 @@ index a7425a2..d21485d 100644
          showMenu(320);
      }
  
-@@ -1978,11 +2067,11 @@ public class HomeActivity extends Activity {
+@@ -1978,11 +2068,11 @@ public class HomeActivity extends Activity {
          }
          Log.i(TAG, "Removed from Continue: " + p.title);
          recentPicks = continuePicks(RecentStore.load(this), watchNextPicks);
@@ -1757,7 +1758,7 @@ index a7425a2..d21485d 100644
              buildPicksRow(0);
          }
          refocusChannels = zone == Z_CHAN;
-@@ -1991,45 +2080,19 @@ public class HomeActivity extends Activity {
+@@ -1991,45 +2081,19 @@ public class HomeActivity extends Activity {
  
      // ---------------------------------------------------------------- network
  
@@ -1805,7 +1806,7 @@ index a7425a2..d21485d 100644
      // ---------------------------------------------------------------- app updates
  
      /** The bell shows while the Play Store has updates waiting (Updates, fed by WatchService). */
-@@ -2044,7 +2107,7 @@ public class HomeActivity extends Activity {
+@@ -2044,7 +2108,7 @@ public class HomeActivity extends Activity {
      private void openUpdates() {
          List<Updates.Item> list = Updates.list();
          if (list.isEmpty()) return;
@@ -1814,7 +1815,7 @@ index a7425a2..d21485d 100644
          for (Updates.Item it : list) {
              String label = it.title.isEmpty() ? it.text : it.title;
              addRow(label, it.title.isEmpty() ? null : shorten(it.text, 34), () -> {
-@@ -2066,28 +2129,26 @@ public class HomeActivity extends Activity {
+@@ -2066,28 +2130,26 @@ public class HomeActivity extends Activity {
  
      // Ported from tv-vibehack's launcher (pr/control-center, MIT); see THIRD_PARTY_NOTICES.md.
      private void openControlCenter() {
@@ -1851,7 +1852,7 @@ index a7425a2..d21485d 100644
              int mode = (prefs.getInt("appearance", 0) + 1) % APPEARANCE.length;
              prefs.edit().putInt("appearance", mode).apply();
              setStatus(look[0], APPEARANCE[mode]);
-@@ -2100,55 +2161,54 @@ public class HomeActivity extends Activity {
+@@ -2100,55 +2162,54 @@ public class HomeActivity extends Activity {
              focusMenu(menuIdx);
          }, true);
          final View[] fy = new View[1];
@@ -1925,7 +1926,7 @@ index a7425a2..d21485d 100644
          TextView nt = notice.findViewById(R.id.input_label);
          nt.setSingleLine(false);
          nt.setMaxLines(3);
-@@ -2170,7 +2230,7 @@ public class HomeActivity extends Activity {
+@@ -2170,7 +2231,7 @@ public class HomeActivity extends Activity {
      }
  
      private void fillChannelsMenu() {
@@ -1934,7 +1935,7 @@ index a7425a2..d21485d 100644
          menuMode = MENU_CHANNELS;
          for (Channels.Channel ch : editList) {
              final Channels.Channel c = ch;
-@@ -2188,9 +2248,9 @@ public class HomeActivity extends Activity {
+@@ -2188,9 +2249,9 @@ public class HomeActivity extends Activity {
          boolean first = true;
          for (int i = 0; i < editList.size() && i < menuItems.size(); i++) {
              Channels.Channel ch = editList.get(i);
@@ -1946,7 +1947,7 @@ index a7425a2..d21485d 100644
              setStatus(menuItems.get(i), status);
          }
      }
-@@ -2201,7 +2261,7 @@ public class HomeActivity extends Activity {
+@@ -2201,7 +2262,7 @@ public class HomeActivity extends Activity {
          menuMoving = true;
          beforeEdit = new ArrayList<>(editList);
          channelStatuses();
@@ -1955,7 +1956,7 @@ index a7425a2..d21485d 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -2251,13 +2311,13 @@ public class HomeActivity extends Activity {
+@@ -2251,13 +2312,13 @@ public class HomeActivity extends Activity {
  
      private String sleepStatus() {
          int left = Sleep.minutesLeft(this);
@@ -1972,7 +1973,7 @@ index a7425a2..d21485d 100644
          closeMenu();
          Intent i = new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.oemlink.AccessibilitySettingsActivity");
          if (pm.resolveActivity(i, 0) == null) i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-@@ -2286,7 +2346,7 @@ public class HomeActivity extends Activity {
+@@ -2286,7 +2347,7 @@ public class HomeActivity extends Activity {
      private void freeMemory(View row) {
          ActivityManager am = getSystemService(ActivityManager.class);
          long before = availableMb();
@@ -1981,7 +1982,7 @@ index a7425a2..d21485d 100644
          for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
              if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
              if (ai.packageName.equals(getPackageName())) continue;
-@@ -2294,7 +2354,7 @@ public class HomeActivity extends Activity {
+@@ -2294,7 +2355,7 @@ public class HomeActivity extends Activity {
          }
          row.postDelayed(() -> {
              long after = availableMb();
@@ -1990,7 +1991,7 @@ index a7425a2..d21485d 100644
          }, 800);
      }
  
-@@ -2304,7 +2364,7 @@ public class HomeActivity extends Activity {
+@@ -2304,7 +2365,7 @@ public class HomeActivity extends Activity {
          boolean online = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                  || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
          icons[P_WIFI].setAlpha(online ? 1f : 0.45f);
@@ -1999,7 +2000,7 @@ index a7425a2..d21485d 100644
      }
  
      /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop. */
-@@ -2326,15 +2386,19 @@ public class HomeActivity extends Activity {
+@@ -2326,15 +2387,19 @@ public class HomeActivity extends Activity {
              updateAmbient();
              return;
          }
@@ -2028,7 +2029,7 @@ index a7425a2..d21485d 100644
      }
  
      // ---------------------------------------------------------------- lifecycle
-@@ -2372,23 +2436,16 @@ public class HomeActivity extends Activity {
+@@ -2372,23 +2437,16 @@ public class HomeActivity extends Activity {
          weatherLine = weather.cached();
          updateInfo();
          refreshOnline();
@@ -2058,7 +2059,7 @@ index a7425a2..d21485d 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,7 +2472,6 @@ public class HomeActivity extends Activity {
+@@ -2415,7 +2473,6 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
@@ -2066,7 +2067,7 @@ index a7425a2..d21485d 100644
          inFront = true;
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
-@@ -2429,7 +2485,7 @@ public class HomeActivity extends Activity {
+@@ -2429,7 +2486,7 @@ public class HomeActivity extends Activity {
      }
  
      /**
@@ -2075,7 +2076,7 @@ index a7425a2..d21485d 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +2494,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +2495,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -2090,7 +2091,7 @@ index a7425a2..d21485d 100644
              refreshChannels();
          });
      }
-@@ -2459,7 +2514,7 @@ public class HomeActivity extends Activity {
+@@ -2459,7 +2515,7 @@ public class HomeActivity extends Activity {
      @Override
      protected void onNewIntent(Intent intent) {
          super.onNewIntent(intent);
@@ -2600,10 +2601,10 @@ index d1eca59..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/Trending.java b/app/src/main/java/com/techpp/glass/Trending.java
-index f90fdbc..fdaf734 100644
+index f90fdbc..8722128 100644
 --- a/app/src/main/java/com/techpp/glass/Trending.java
 +++ b/app/src/main/java/com/techpp/glass/Trending.java
-@@ -21,76 +21,104 @@ import java.net.HttpURLConnection;
+@@ -21,76 +21,109 @@ import java.net.HttpURLConnection;
  import java.net.URL;
  import java.nio.charset.StandardCharsets;
  import java.util.ArrayList;
@@ -2666,9 +2667,10 @@ index f90fdbc..fdaf734 100644
      static final int SHOWN = 4;
 -    static final String TRENDING = "trending", INDIA = "india";
 +    static final String MOVIES_NEW = "movie_new", MOVIES_TOP = "movie_top", SERIES_NEW = "series_new",
-+            SERIES_TOP = "series_top", CINEMA = "cinema", KIDS_MOVIES = "kids_movie", KIDS_SERIES = "kids_tv";
++            SERIES_TOP = "series_top", CINEMA = "cinema", KIDS_MOVIES = "kids_movie", KIDS_SERIES = "kids_tv",
++            TIPS = "csfd_tips", WANT = "csfd_want", REWATCH = "csfd_rewatch";
 +    /** The catalog tabs in the order the home screen shows them. */
-+    private static final String[] ORDER = {KIDS_SERIES, KIDS_MOVIES, MOVIES_NEW, MOVIES_TOP, SERIES_NEW, SERIES_TOP, CINEMA};
++    private static final String[] ORDER = {TIPS, WANT, REWATCH, KIDS_SERIES, KIDS_MOVIES, MOVIES_NEW, MOVIES_TOP, SERIES_NEW, SERIES_TOP, CINEMA};
 +    /** The Cinemeta tabs: tab id, Cinemeta type, Cinemeta catalog id. */
 +    static final String[][] CATALOGS = {
 +        {MOVIES_TOP, "movie", "top"},
@@ -2708,7 +2710,11 @@ index f90fdbc..fdaf734 100644
 -        {"paramount", "com.cbs.ott", "Paramount+"},
 -        {"crunchyroll", "com.crunchyroll.crunchyroid", "Crunchyroll"},
 -        {"mubi", "com.mubi", "MUBI"},
-+    private static final int CACHE_VERSION = 19;
++    private static final int CACHE_VERSION = 20;
++    /** Scores and lists from the ČSFD "Filmový tip" app (tools/tv_export.py), updated weekly. */
++    private static final String CSFD_URL = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/csfd.json";
++    /** IMDb id -> [tip % or -1, my stars or 0], from the last refresh. */
++    private static Map<String, int[]> csfdScore = new HashMap<>();
 +
 +    /** English genre names in Czech: Cinemeta's (titles without TMDB data) and those TMDB leaves untranslated. */
 +    private static final String[][] GENRES = {
@@ -2754,7 +2760,7 @@ index f90fdbc..fdaf734 100644
  
          String key() { return "pick:" + tab + ":" + kind + ":" + id; }
      }
-@@ -101,11 +129,9 @@ final class Trending {
+@@ -101,11 +134,9 @@ final class Trending {
      private final File dir;
      private final SharedPreferences prefs;
      private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -2768,7 +2774,7 @@ index f90fdbc..fdaf734 100644
      private final Handler main = new Handler(Looper.getMainLooper());
      private boolean running;
  
-@@ -118,6 +144,27 @@ final class Trending {
+@@ -118,6 +149,27 @@ final class Trending {
  
      private File keyFile() { return new File(dir.getParentFile(), "tmdb_key.txt"); }
  
@@ -2796,7 +2802,7 @@ index f90fdbc..fdaf734 100644
      String key() {
          try (InputStream in = new FileInputStream(keyFile())) {
              String k = new String(readAll(in), StandardCharsets.UTF_8).trim();
-@@ -127,33 +174,53 @@ final class Trending {
+@@ -127,33 +179,53 @@ final class Trending {
          }
      }
  
@@ -2822,15 +2828,15 @@ index f90fdbc..fdaf734 100644
 +            parsedStamp = stamp;
 +        }
 +        if (!kidsOff()) return new ArrayList<>(parsed);
-         List<Pick> out = new ArrayList<>();
--        if (key() == null) return out;
--        try (InputStream in = new FileInputStream(new File(dir, "picks.json"))) {
++        List<Pick> out = new ArrayList<>();
 +        for (Pick p : parsed) if (!kids(p.tab)) out.add(p);
 +        return out;
 +    }
 +
 +    private List<Pick> parse(File file) {
-+        List<Pick> out = new ArrayList<>();
+         List<Pick> out = new ArrayList<>();
+-        if (key() == null) return out;
+-        try (InputStream in = new FileInputStream(new File(dir, "picks.json"))) {
 +        try (InputStream in = new FileInputStream(file)) {
              JSONArray a = new JSONArray(new String(readAll(in), StandardCharsets.UTF_8));
              for (int i = 0; i < a.length(); i++) {
@@ -2859,7 +2865,7 @@ index f90fdbc..fdaf734 100644
              }
          } catch (Exception e) {
              // Nothing saved yet.
-@@ -161,7 +228,7 @@ final class Trending {
+@@ -161,7 +233,7 @@ final class Trending {
          return out;
      }
  
@@ -2868,7 +2874,7 @@ index f90fdbc..fdaf734 100644
      static long localHour() {
          long now = System.currentTimeMillis();
          return (now + java.util.TimeZone.getDefault().getOffset(now)) / 3600_000L;
-@@ -179,17 +246,15 @@ final class Trending {
+@@ -179,17 +251,15 @@ final class Trending {
  
      /** Fetches a new list in the background when the saved one is old. Calls back on the main thread. */
      void refreshIfStale(Listener l) {
@@ -2893,7 +2899,7 @@ index f90fdbc..fdaf734 100644
          }
          if (now - prefs.getLong("ok_at", 0) < REFRESH_MS || now - prefs.getLong("try_at", 0) < RETRY_MS) return;
          prefs.edit().putLong("try_at", now).apply();
-@@ -213,244 +278,653 @@ final class Trending {
+@@ -213,244 +283,708 @@ final class Trending {
      private void fetch(String key) throws Exception {
          if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
          long started = System.currentTimeMillis();
@@ -2957,6 +2963,9 @@ index f90fdbc..fdaf734 100644
 -            o.put(kind + "_genres", get(key, "/genre/" + kind + "/list?language=en").getJSONArray("genres"));
 -            o.put(kind + "_providers", get(key, "/watch/providers/" + kind + "?watch_region=" + region).getJSONArray("results"));
 +
++        // 1b. The ČSFD tabs: tips, want-to-see and a random 30 of the 4★+ titles to see again.
++        csfdTabs(byTab);
++
 +        // 2. The TMDB lists: titles with a backdrop, and more pages (up to 2, kids' 3) while there are too few.
 +        Map<String, List<JSONObject>> tmdbItems = new HashMap<>();
 +        for (int i = 0; i < firstPages.size(); i++) {
@@ -2984,32 +2993,11 @@ index f90fdbc..fdaf734 100644
 +                continue;
 +            }
 +            tmdbItems.put(tab, items);
-+        }
-+        if (ok == 0) throw new IOException("No catalog");
-+
-+        // 3. Czech details from TMDB, once per title (a title can be in two tabs): for Cinemeta titles with a TMDB
-+        //    id, and for every TMDB-listed title (which also gives its IMDb id).
-+        Map<String, Future<JSONObject>> details = new HashMap<>();
-+        if (key != null) {
-+            for (List<Pick> tab : byTab.values())
-+                for (Pick p : tab) if (p.tmdb > 0) submitDetails(details, key, detailsPath(p.kind, p.tmdb));
-+            for (String[] l : tmdbLists) {
-+                List<JSONObject> items = tmdbItems.get(l[0]);
-+                if (items != null) for (JSONObject r : items) submitDetails(details, key, detailsPath(l[2], r.optInt("id", 0)));
-+            }
-+            for (List<Pick> tab : byTab.values()) for (Pick p : tab) {
-+                if (p.tmdb <= 0) continue;
-+                Future<JSONObject> f = details.get(detailsPath(p.kind, p.tmdb));
-+                try {
-+                    if (f != null) applyTmdb(p, f.get());
-+                } catch (ExecutionException e) {
-+                    Log.w(TAG, "No TMDB details for " + p.title + ": " + e.getCause());
-+                }
-+            }
          }
 -        prefs.edit().putString("setup", o.toString()).apply();
 -        return o;
 -    }
++        if (ok == 0) throw new IOException("No catalog");
  
 -    private void fetchWith(String key) throws Exception {
 -        JSONObject setup = setup(key);
@@ -3026,6 +3014,27 @@ index f90fdbc..fdaf734 100644
 -                JSONObject o = a.getJSONObject(i);
 -                String[] s = service(o.getString("provider_name"));
 -                if (s != null && installed(s[1])) services.put(o.getInt("provider_id"), s);
++        // 3. Czech details from TMDB, once per title (a title can be in two tabs): for Cinemeta titles with a TMDB
++        //    id, and for every TMDB-listed title (which also gives its IMDb id).
++        Map<String, Future<JSONObject>> details = new HashMap<>();
++        if (key != null) {
++            for (List<Pick> tab : byTab.values())
++                for (Pick p : tab) if (p.tmdb > 0) submitDetails(details, key, detailsPath(p.kind, p.tmdb));
++            for (String[] l : tmdbLists) {
++                List<JSONObject> items = tmdbItems.get(l[0]);
++                if (items != null) for (JSONObject r : items) submitDetails(details, key, detailsPath(l[2], r.optInt("id", 0)));
+             }
++            for (List<Pick> tab : byTab.values()) for (Pick p : tab) {
++                if (p.tmdb <= 0) continue;
++                Future<JSONObject> f = details.get(detailsPath(p.kind, p.tmdb));
++                try {
++                    if (f != null) applyTmdb(p, f.get());
++                } catch (ExecutionException e) {
++                    Log.w(TAG, "No TMDB details for " + p.title + ": " + e.getCause());
++                }
++            }
++        }
++
 +        // 4. The TMDB lists' picks (those with an IMDb id and a backdrop), then their IMDb ratings from Cinemeta.
 +        Map<String, List<Pick>> byList = new HashMap<>();
 +        Map<String, Future<JSONObject>> ratings = new HashMap<>();
@@ -3055,7 +3064,16 @@ index f90fdbc..fdaf734 100644
 +                } catch (ExecutionException e) {
 +                    Log.w(TAG, "No Cinemeta rating for " + p.imdb + ": " + e.getCause());
 +                }
-             }
++            }
++        }
++        // 5. Kids: each title's Netflix id, so OK opens it in Netflix; titles Netflix CZ doesn't have are dropped.
++        netflixIds(byList);
++        byTab.putAll(byList);  // each TMDB list is its own tab
++
++        List<Pick> picks = new ArrayList<>();
++        for (String tab : ORDER) {
++            List<Pick> list = byTab.get(tab);
++            if (list != null) picks.addAll(list);
          }
 -        Log.i(TAG, "Matched " + services.size() + " TMDB services to installed apps");
 -        if (services.isEmpty()) { save(new ArrayList<>()); return; }
@@ -3095,28 +3113,60 @@ index f90fdbc..fdaf734 100644
 -
 -        List<Pick> picks = new ArrayList<>(trend);
 -        picks.addAll(india);
-+        // 5. Kids: each title's Netflix id, so OK opens it in Netflix; titles Netflix CZ doesn't have are dropped.
-+        netflixIds(byList);
-+        byTab.putAll(byList);  // each TMDB list is its own tab
-+
-+        List<Pick> picks = new ArrayList<>();
-+        for (String tab : ORDER) {
-+            List<Pick> list = byTab.get(tab);
-+            if (list != null) picks.addAll(list);
-+        }
 +        for (Pick p : picks) p.meta = meta(p);
          save(downloadImages(picks));
      }
  
 -    private java.util.concurrent.Future<JSONObject> later(String key, String path) {
 -        return net.submit(() -> get(key, path));
--    }
-+    // ---------------------------------------------------------------- Netflix ids (kids' tabs)
-+
-+    private static final String RAPID_HOST = "streaming-availability.p.rapidapi.com";
-+    /** Free plan: 100 requests a day. */
-+    private static final int LOOKUPS_PER_REFRESH = 45, LOOKUPS_PER_DAY = 90, LOOKUPS_AT_ONCE = 2;
-+    private static final long NONE_RETRY_MS = 7 * 24 * 3600_000L;
++    /** Reads csfd.json (scores for every card) and builds the ČSFD tabs from Cinemeta's details; failures are skipped. */
++    private void csfdTabs(Map<String, List<Pick>> byTab) {
++        JSONObject o;
++        try {
++            o = getUrl(CSFD_URL + "?t=" + (System.currentTimeMillis() / 3600_000L), null);
++        } catch (Exception e) {
++            Log.w(TAG, "ČSFD data failed: " + e);
++            return;
++        }
++        Map<String, int[]> score = new HashMap<>();
++        JSONObject sc = o.optJSONObject("score");
++        if (sc != null) for (java.util.Iterator<String> it = sc.keys(); it.hasNext(); ) {
++            String k = it.next();
++            JSONArray a = sc.optJSONArray(k);
++            if (a != null) score.put(k, new int[]{a.optInt(0, -1), a.optInt(1, 0)});
++        }
++        csfdScore = score;
++        String[][] tabs = {{TIPS, "tips"}, {WANT, "want"}, {REWATCH, "rewatch"}};
++        Map<String, List<JSONObject>> chosen = new HashMap<>();
++        Map<String, Future<JSONObject>> metas = new HashMap<>();
++        for (String[] t : tabs) {
++            JSONArray a = o.optJSONArray(t[1]);
++            List<JSONObject> l = new ArrayList<>();
++            if (a != null) for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) l.add(a.optJSONObject(i));
++            if (t[0].equals(REWATCH)) java.util.Collections.shuffle(l);
++            if (l.size() > PER_CATALOG) l = new ArrayList<>(l.subList(0, PER_CATALOG));
++            chosen.put(t[0], l);
++            for (JSONObject x : l) {
++                String url = CINEMETA_META + x.optString("k", "movie") + "/" + x.optString("i", "") + ".json";
++                if (!metas.containsKey(url)) metas.put(url, net.submit(() -> getUrl(url, null)));
++            }
++        }
++        for (String[] t : tabs) {
++            List<Pick> list = new ArrayList<>();
++            for (JSONObject x : chosen.get(t[0])) {
++                String kind = x.optString("k", "movie");
++                try {
++                    JSONObject m = metas.get(CINEMETA_META + kind + "/" + x.optString("i", "") + ".json").get().optJSONObject("meta");
++                    Pick p = m == null ? null : fromCinemeta(m, t[0], kind);
++                    if (p != null) list.add(p);
++                } catch (Exception e) {
++                    Log.w(TAG, "No Cinemeta meta for " + x.optString("i", "") + ": " + e);
++                }
++            }
++            byTab.put(t[0], list);
++            Log.i(TAG, t[0] + ": " + list.size() + " titles (ČSFD)");
++        }
+     }
  
 -    /** Starts the "where does it stream?" lookups for the next few titles in a queue, so they're ready when needed. */
 -    private void lookAhead(String key, List<JSONObject> queue, int from, Set<String> exclude) throws Exception {
@@ -3127,6 +3177,13 @@ index f90fdbc..fdaf734 100644
 -            n++;
 -            if (!providerLookups.containsKey(id)) {
 -                providerLookups.put(id, later(key, "/" + o.getString("_kind") + "/" + o.getInt("id") + "/watch/providers"));
++    // ---------------------------------------------------------------- Netflix ids (kids' tabs)
++
++    private static final String RAPID_HOST = "streaming-availability.p.rapidapi.com";
++    /** Free plan: 100 requests a day. */
++    private static final int LOOKUPS_PER_REFRESH = 45, LOOKUPS_PER_DAY = 90, LOOKUPS_AT_ONCE = 2;
++    private static final long NONE_RETRY_MS = 7 * 24 * 3600_000L;
++
 +    /**
 +     * Fills the kids' picks' Netflix ids from files/netflix_ids.json, looking up (within the daily budget) those not
 +     * known yet or not found more than a week ago; then drops the titles known not to be on Netflix CZ and keeps up to
@@ -3365,9 +3422,16 @@ index f90fdbc..fdaf734 100644
 +            return e == null ? "" : e.optString("id", "");
 +        } catch (Exception e) {
 +            return "";
-+        }
-+    }
-+
+         }
+-        Log.i(TAG, tab + ": " + picks.size() + " picks from " + checks + " checks, languages " + langs);
+-        return picks;
+     }
+ 
+-    /** The title as a pick if it streams (subscription) in India on an installed app; downloads its backdrop. */
+-    private Pick accept(String key, Map<Integer, String[]> services, String tab, JSONObject o) throws Exception {
+-        String kind = o.getString("_kind");
+-        java.util.concurrent.Future<JSONObject> lookup = providerLookups.get(kind + o.getInt("id"));
+-        JSONObject providers;
 +    /** "tv:1234" or "movie:5678" (TMDB's kind and id). */
 +    private static String netflixKey(Pick p) { return (p.kind.equals("series") ? "tv" : "movie") + ":" + p.tmdb; }
 +
@@ -3432,7 +3496,7 @@ index f90fdbc..fdaf734 100644
 +                    + "&with_watch_monetization_types=flatrate&with_genres=10762&without_genres=80,18&page=" + page;
 +        // LocalDate prints as yyyy-MM-dd.
 +        return "/discover/movie?language=" + LANG + "&sort_by=popularity.desc&with_release_type=4&release_date.gte="
-+                + today.minusDays(60) + "&release_date.lte=" + today + "&include_adult=false&page=" + page;
++                + today.minusDays(60) + "&release_date.lte=" + today + "&primary_release_date.gte=" + today.minusDays(540) + "&include_adult=false&page=" + page;
 +    }
 +
 +    /** A TMDB list's titles that have a backdrop, each once; for kids, none from Japan, Korea or China (no Czech dub). */
@@ -3446,16 +3510,9 @@ index f90fdbc..fdaf734 100644
 +            if (kids && asian(r)) continue;
 +            int id = r.optInt("id", 0);
 +            if (id > 0 && seen.add(id)) out.add(r);
-         }
--        Log.i(TAG, tab + ": " + picks.size() + " picks from " + checks + " checks, languages " + langs);
--        return picks;
-     }
- 
--    /** The title as a pick if it streams (subscription) in India on an installed app; downloads its backdrop. */
--    private Pick accept(String key, Map<Integer, String[]> services, String tab, JSONObject o) throws Exception {
--        String kind = o.getString("_kind");
--        java.util.concurrent.Future<JSONObject> lookup = providerLookups.get(kind + o.getInt("id"));
--        JSONObject providers;
++        }
++    }
++
 +    /** Kids: an original in Japanese, Korean or Chinese, or a series made in Japan, Korea, China or Taiwan. */
 +    private static boolean asian(JSONObject r) {
 +        String lang = str(r, "original_language");
@@ -3511,32 +3568,10 @@ index f90fdbc..fdaf734 100644
 +        if (imdb.isEmpty()) imdb = str(o, "imdb_id");
 +        if (!imdb.startsWith("tt")) return null;
 +        if (tab.equals(KIDS_SERIES) && !kidsSeriesAge(o)) return null;
-         Pick p = new Pick();
--        p.id = o.getInt("id");
--        p.kind = kind;
++        Pick p = new Pick();
 +        p.imdb = imdb;
 +        p.kind = kind.equals("series") ? "series" : "movie";
-         p.tab = tab;
--        p.lang = o.optString("original_language", "");
--        p.title = o.optString(kind.equals("tv") ? "name" : "title", "");
--        p.pkg = s[1];
--        p.service = s[2];
--        // "Film · Action · Telugu · Netflix": kind, first genre, language when not English, the app.
--        StringBuilder m = new StringBuilder(kind.equals("tv") ? "Series" : "Film");
--        JSONArray g = o.optJSONArray("genre_ids");
--        if (g != null && g.length() > 0 && genres.containsKey(g.getInt(0))) {
--            m.append(" · ").append(genres.get(g.getInt(0)).replace("Action & Adventure", "Action").replace("Sci-Fi & Fantasy", "Sci-Fi"));
--        }
--        if (!p.lang.equals("en") && !Region.language(p.lang).isEmpty()) m.append(" · ").append(Region.language(p.lang));
--        m.append(" · ").append(p.service);
--        p.meta = m.toString();
--        // Pictures are downloaded once all picks are chosen (downloadImages), several at a time.
--        p.image = new File(dir, kind + "_" + p.id + "_w1280.jpg");
--        p.backdropPath = o.getString("backdrop_path");
--        String posterPath = o.optString("poster_path", "");
--        if (!posterPath.isEmpty() && !posterPath.equals("null")) {
--            p.poster = new File(dir, kind + "_" + p.id + "_poster.jpg");
--            p.posterPath = posterPath;  // the backdrop alone is fine if this fails
++        p.tab = tab;
 +        p.tmdb = r.optInt("id", 0);
 +        try {
 +            p.id = Integer.parseInt(imdb.substring(2));
@@ -3572,10 +3607,32 @@ index f90fdbc..fdaf734 100644
 +        String imdb = str(m, "id");
 +        if (!imdb.startsWith("tt")) return null;
 +        String background = str(m, "background");
-+        Pick p = new Pick();
+         Pick p = new Pick();
+-        p.id = o.getInt("id");
+-        p.kind = kind;
 +        p.imdb = imdb;
 +        p.kind = type.equals("series") ? "series" : "movie";
-+        p.tab = tab;
+         p.tab = tab;
+-        p.lang = o.optString("original_language", "");
+-        p.title = o.optString(kind.equals("tv") ? "name" : "title", "");
+-        p.pkg = s[1];
+-        p.service = s[2];
+-        // "Film · Action · Telugu · Netflix": kind, first genre, language when not English, the app.
+-        StringBuilder m = new StringBuilder(kind.equals("tv") ? "Series" : "Film");
+-        JSONArray g = o.optJSONArray("genre_ids");
+-        if (g != null && g.length() > 0 && genres.containsKey(g.getInt(0))) {
+-            m.append(" · ").append(genres.get(g.getInt(0)).replace("Action & Adventure", "Action").replace("Sci-Fi & Fantasy", "Sci-Fi"));
+-        }
+-        if (!p.lang.equals("en") && !Region.language(p.lang).isEmpty()) m.append(" · ").append(Region.language(p.lang));
+-        m.append(" · ").append(p.service);
+-        p.meta = m.toString();
+-        // Pictures are downloaded once all picks are chosen (downloadImages), several at a time.
+-        p.image = new File(dir, kind + "_" + p.id + "_w1280.jpg");
+-        p.backdropPath = o.getString("backdrop_path");
+-        String posterPath = o.optString("poster_path", "");
+-        if (!posterPath.isEmpty() && !posterPath.equals("null")) {
+-            p.poster = new File(dir, kind + "_" + p.id + "_poster.jpg");
+-            p.posterPath = posterPath;  // the backdrop alone is fine if this fails
 +        try {
 +            p.id = Integer.parseInt(imdb.substring(2));
 +        } catch (NumberFormatException e) {
@@ -3598,7 +3655,7 @@ index f90fdbc..fdaf734 100644
 +            p.tmdb = tmdb.isEmpty() ? 0 : (int) Double.parseDouble(tmdb);
 +        } catch (NumberFormatException e) {
 +            p.tmdb = 0;
-         }
++        }
 +        if (!background.isEmpty()) {
 +            p.imageUrl = background;
 +            p.image = new File(dir, p.kind + "_" + imdb + "_cm.jpg");
@@ -3608,7 +3665,7 @@ index f90fdbc..fdaf734 100644
 +            // The small size is plenty for the small cards and keeps their memory low.
 +            p.posterUrl = poster.replace("/poster/medium/", "/poster/small/").replace("/poster/large/", "/poster/small/");
 +            p.poster = new File(dir, p.kind + "_" + imdb + "_poster_cm.jpg");
-+        }
+         }
 +        // Without a Cinemeta background the title may still get a TMDB backdrop (applyTmdb); else it's dropped then.
 +        if (p.image == null && p.tmdb <= 0) return null;
          return p;
@@ -3661,6 +3718,9 @@ index f90fdbc..fdaf734 100644
 +        for (String g : p.genres) m.append(" · ").append(g);
 +        if (!p.year.isEmpty()) m.append(" · ").append(p.year);
 +        if (!p.rating.isEmpty()) m.append(" · ").append(p.rating);
++        int[] c = p.imdb == null ? null : csfdScore.get(p.imdb);
++        if (c != null && c[1] > 0) m.append(" · Moje \u2605").append(c[1]);
++        else if (c != null && c[0] >= 0) m.append(" · Tip ").append(c[0]).append(" %");
 +        return m.toString();
 +    }
 +
@@ -3740,7 +3800,7 @@ index f90fdbc..fdaf734 100644
      }
  
      private void save(List<Pick> picks) throws Exception {
-@@ -458,9 +932,10 @@ final class Trending {
+@@ -458,9 +992,10 @@ final class Trending {
          JSONArray a = new JSONArray();
          Set<String> keep = new HashSet<>();
          for (Pick p : picks) {
@@ -3754,7 +3814,7 @@ index f90fdbc..fdaf734 100644
              keep.add(p.image.getName());
              if (p.poster != null) keep.add(p.poster.getName());
          }
-@@ -479,25 +954,27 @@ final class Trending {
+@@ -479,25 +1014,27 @@ final class Trending {
          }
      }
  
@@ -3792,7 +3852,7 @@ index f90fdbc..fdaf734 100644
              try (InputStream in = c.getInputStream()) {
                  return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
              }
-@@ -510,15 +987,22 @@ final class Trending {
+@@ -510,15 +1047,22 @@ final class Trending {
      }
  
      private static void download(String url, File to) throws IOException {
@@ -3961,7 +4021,7 @@ index fd8b153..bff3bc8 100644
      }
  
 diff --git a/app/src/main/res/layout/activity_home.xml b/app/src/main/res/layout/activity_home.xml
-index 14b47ba..06f9a2e 100644
+index 14b47ba..30599fb 100644
 --- a/app/src/main/res/layout/activity_home.xml
 +++ b/app/src/main/res/layout/activity_home.xml
 @@ -34,7 +34,7 @@
@@ -3973,14 +4033,17 @@ index 14b47ba..06f9a2e 100644
                  android:textSize="38sp"
                  android:visibility="gone" />
  
-@@ -44,9 +44,13 @@
+@@ -44,9 +44,16 @@
                  android:layout_height="wrap_content"
                  android:layout_marginStart="-12dp"
                  android:orientation="horizontal">
 -                <TextView android:id="@+id/tab_recent" style="@style/TabText" android:text="Continue" />
 -                <TextView android:id="@+id/tab_trending" style="@style/TabText" android:layout_marginStart="2dp" android:text="Trending" />
 -                <TextView android:id="@+id/tab_india" style="@style/TabText" android:layout_marginStart="2dp" android:text="New in India" />
-+                <TextView android:id="@+id/tab_kids_series" style="@style/TabText" android:text="Seriály pro děti" />
++                <TextView android:id="@+id/tab_tips" style="@style/TabText" android:text="Tipy pro tebe" />
++                <TextView android:id="@+id/tab_want" style="@style/TabText" android:layout_marginStart="2dp" android:text="Chci vidět" />
++                <TextView android:id="@+id/tab_rewatch" style="@style/TabText" android:layout_marginStart="2dp" android:text="Zopakuj si" />
++                <TextView android:id="@+id/tab_kids_series" style="@style/TabText" android:layout_marginStart="2dp" android:text="Seriály pro děti" />
 +                <TextView android:id="@+id/tab_kids_movies" style="@style/TabText" android:layout_marginStart="2dp" android:text="Filmy pro děti" />
 +                <TextView android:id="@+id/tab_movies_new" style="@style/TabText" android:layout_marginStart="2dp" android:text="Nové filmy" />
 +                <TextView android:id="@+id/tab_movies_top" style="@style/TabText" android:layout_marginStart="2dp" android:text="Populární filmy" />
@@ -3990,7 +4053,7 @@ index 14b47ba..06f9a2e 100644
              </LinearLayout>
          </LinearLayout>
  
-@@ -64,12 +68,12 @@
+@@ -64,12 +71,12 @@
                  android:layout_width="wrap_content"
                  android:layout_height="wrap_content"
                  android:orientation="horizontal">
@@ -4007,7 +4070,7 @@ index 14b47ba..06f9a2e 100644
              </LinearLayout>
  
              <TextView
-@@ -83,30 +87,6 @@
+@@ -83,30 +90,6 @@
                  android:textSize="13sp" />
          </LinearLayout>
  
@@ -4038,7 +4101,7 @@ index 14b47ba..06f9a2e 100644
  
          <!-- Weather, then time | date, top left. -->
          <LinearLayout
-@@ -220,7 +200,7 @@
+@@ -220,7 +203,7 @@
              android:layout_marginTop="566dp"
              android:fontFamily="@font/outfit"
              android:fontVariationSettings="'wght' 600"
