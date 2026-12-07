@@ -381,6 +381,7 @@ html.tv{--tvbar:25.5vh}
 .tv .pgrid .tvt .tt{font-size:18px!important}.tv .pgrid .tvt .tm{font-size:15px!important}
 .tv .moret{font-size:22px;color:#ccc}.tv .moret:focus{outline:5px solid #ffd400;color:#ffd400}
 .tv .fromc{font-size:19px;color:#ffd400;margin-top:4px}
+.hidec{float:right;font-size:12px}
 </style>
 </head>
 <body>
@@ -436,7 +437,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796643143"></script><script src="plots.js?v=1796643212"></script>
+<script src="data.js?v=1796643352"></script><script src="plots.js?v=1796643418"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -474,21 +475,22 @@ const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:
 const HOSTED = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 let seen = new Set(store.get('seen',[]));
 let fb = store.get('fb',{});
+const HIDE = new Set(store.get('hideCol',[]));
 let DB = null, syncT = null;
 const say = t => { $('#syncst').textContent = t; };
 
 /* ---------- persistence (page store on claude.ai, browser storage locally) ---------- */
 function persist(){
-  store.set('fb',fb); store.set('seen',[...seen]); store.set('duel',DUEL);
+  store.set('fb',fb); store.set('seen',[...seen]); store.set('duel',DUEL); store.set('hideCol',[...HIDE]);
   if(!DB) return;
   clearTimeout(syncT); say('ukládám…');
-  syncT=setTimeout(async()=>{try{await DB.doc('prefs/feedback').set({feedback:fb,seen:[...seen],duel:DUEL,updated:new Date().toISOString()});say('uloženo ✓')}catch(e){say('neuloženo – zkus to znovu')}},800);
+  syncT=setTimeout(async()=>{try{await DB.doc('prefs/feedback').set({feedback:fb,seen:[...seen],duel:DUEL,hideCol:[...HIDE],updated:new Date().toISOString()});say('uloženo ✓')}catch(e){say('neuloženo – zkus to znovu')}},800);
 }
 if(window.claude && window.claude.use){
   (async()=>{try{
     DB = await window.claude.use('db'); if(!DB) return;
     const snap = await DB.doc('prefs/feedback').get();
-    if(snap.exists){const d=snap.data()||{}; Object.assign(fb, d.feedback||{}); (d.seen||[]).forEach(x=>seen.add(x)); Object.assign(DUEL, d.duel||{}); store.set('fb',fb); store.set('seen',[...seen]); store.set('duel',DUEL); render();}
+    if(snap.exists){const d=snap.data()||{}; Object.assign(fb, d.feedback||{}); (d.seen||[]).forEach(x=>seen.add(x)); Object.assign(DUEL, d.duel||{}); (d.hideCol||[]).forEach(x=>HIDE.add(x)); store.set('hideCol',[...HIDE]); store.set('fb',fb); store.set('seen',[...seen]); store.set('duel',DUEL); render();}
     try{const ps=await DB.doc('prefs/partners').get();if(ps.exists){(ps.data().list||[]).forEach(s=>{if(!DV.pend.includes(s))DV.pend.push(s)});store.set('partners',DV.pend)}}catch(e){}
     say('👍/👎 se ukládají');
   }catch(e){}})();
@@ -979,7 +981,7 @@ function renderYear(){const Y=EX.year,p=$('#panel');if(!Y){p.innerHTML='<div cla
 const SB={all:false,open:new Set()};
 function seenLine(L){if(!L||!L.length)return '';const N=6;const a=L.slice(0,N).map(([t,s])=>`${esc(t)} <span class="gst">${sT(s)}</span>`).join(' · ');
   return `<div class="seenl">Viděno: ${a}${L.length>N?` · +${L.length-N} dalších`:''}</div>`}
-function renderCols(K){const p=$('#panel');const cols=(EX.cols||[]).filter(c=>(c.kind||'d')===K).map(c=>{const todo=c.todo.filter(x=>!seen.has(x.id));return {...c,todo,seen:c.seen+(c.todo.length-todo.length)}});
+function renderCols(K){const p=$('#panel');const cols=(EX.cols||[]).filter(c=>(c.kind||'d')===K&&!HIDE.has(K+':'+c.name)).map(c=>{const todo=c.todo.filter(x=>!seen.has(x.id));return {...c,todo,seen:c.seen+(c.todo.length-todo.length)}});
   const box=document.createElement('div');box.className='panel';const B=EX.bond||{};
   box.innerHTML=`<div class="row" id="sbf"></div><p class="note" style="margin:0">${K==='a'?'Herci v hlavních rolích':'Režiséři'}, od kterých máš ohodnocené aspoň 3 filmy s průměrem ≥ 3,5★. K dodívání jen celovečerní filmy s ČSFD ≥ 60 %.</p>`;
   [[false,'Rozpracované'],[true,'Všechny']].forEach(([k,l])=>{const c=chip(l,SB.all===k);c.onclick=()=>{SB.all=k;render()};box.querySelector('#sbf').append(c)});p.append(box);
@@ -991,11 +993,13 @@ function renderCols(K){const p=$('#panel');const cols=(EX.cols||[]).filter(c=>(c
   cols.sort((x,y)=>y._sc-x._sc);const N=8,ic=K==='a'?'🎭':'🎬';
   cols.filter(c=>SB.all||c.todo.length).forEach(c=>{const d=document.createElement('div');d.className='panel colp';const op=SB.open.has(c.name);
     d.innerHTML=`<div class="colh1">${ic} <b>${c.cid?`<a href="https://www.csfd.cz/tvurce/${c.cid}/" target="_blank" rel="noopener">${esc(c.name)}</a>`:esc(c.name)}</b> · tvůj průměr ${c.avg!=null?num(c.avg.toFixed(1))+'★':'–'} · viděno ${c.seen}/${c.total}${c.todo.length?` · chybí ${c.todo.length}`:' · ✓ máš všechno'}</div>${prog(c.seen,c.total)}${seenLine(c.seenl)}<div class="strip"></div>`;
+    if(!TVM){const hb=document.createElement('button');hb.className='clear hidec';hb.textContent=K==='a'?'Skrýt tohoto herce':'Skrýt tohoto režiséra';hb.onclick=()=>{HIDE.add(K+':'+c.name);persist();render()};d.querySelector('.colh1').append(hb)}
     const s=d.querySelector('.strip');const show=op?c.todo:c.todo.slice(0,c.todo.length>N?N-1:N);
     show.forEach(x=>{const t=xtile(x,(x.pct!=null?`<span class="tp" style="background:${col(x.pct)}" title="tip pro tebe">${x.pct} %</span>`:x.r!=null?`ČSFD ${x.r} % · `:''));t.dataset.col=`${ic} ${c.name} (chybí ti ${c.todo.length})`;s.append(t)});
     if(!c.todo.length)s.remove();
     if(c.todo.length>N){const b=document.createElement('button');b.className='moret';b.textContent=op?'méně':`+${c.todo.length-show.length} dalších`;b.onclick=()=>{op?SB.open.delete(c.name):SB.open.add(c.name);render();const bb=[...document.querySelectorAll('#panel .moret')].find(z=>z.closest('.colp')&&z.closest('.colp').querySelector('.colh1').textContent.includes(c.name));if(bb&&TVM)bb.focus()};s.append(b)}
     grid.append(d)});
+  const hid=[...HIDE].filter(x=>x.startsWith(K+':'));if(!TVM&&hid.length){const hb=document.createElement('div');hb.className='panel';hb.innerHTML=`<div class="note">Skryté (${hid.length}) – kliknutím vrátíš:</div><div class="row"></div>`;hid.forEach(x=>{const c=chip('↩ '+x.slice(2),false);c.onclick=()=>{HIDE.delete(x);persist();render()};hb.querySelector('.row').append(c)});grid.append(hb)}
   p.append(grid);if(!cols.length)p.insertAdjacentHTML('beforeend','<div class="empty">Sbírky se objeví po dalším přepočtu.</div>')}
 
 /* --- anniversaries (shown on top of Zopakuj si) --- */
@@ -1007,7 +1011,7 @@ function annStrip(){const L=annList();if(!L.length)return null;const rows=docume
   rows.append(stripSec('📅 Výročí premiér','filmy, které máš za 4–5★ a mají teď výročí premiéry v kinech',L,o=>`<span class="tp" style="background:${o.age%5===0?'var(--accent)':'var(--surface2)'}">${o.age} ${lety(o.age)}</span>${o.diff===0?'dnes · ':o.date.getDate()+'. '+(o.date.getMonth()+1)+'. · '}`));return rows}
 
 /* ---------- wiring ---------- */
-let tq;$('#q').oninput=e=>{clearTimeout(tq);tq=setTimeout(()=>{st.q=e.target.value.trim();st.limit=60;render()},200)};
+let tq;$('#q').oninput=e=>{if(document.documentElement.classList.contains('tv'))return;clearTimeout(tq);tq=setTimeout(()=>{st.q=e.target.value.trim();st.limit=60;render()},200)};
 $('#sort').onchange=e=>{st.sort=e.target.value;render()};
 $('#minp').oninput=e=>{st.minp=+e.target.value;$('#minpv').textContent=st.minp+' %';st.limit=60;render()};
 $('#minn').onchange=e=>{st.minn=+e.target.value;render()};
@@ -1035,14 +1039,14 @@ function suggest(q){q=nrm(q).trim();if(q.length<2)return [];const out=[];
   for(const [r,t,o,p] of SIDX){let s=0;
     if(t.startsWith(q)||o.startsWith(q))s=4;else if((' '+t).includes(' '+q)||(' '+o).includes(' '+q))s=3;else if(q.length>=3&&(' '+p).includes(' '+q))s=2.5;else if(t.includes(q)||o.includes(q))s=2;
     if(s)out.push([s,r])}
-  return out.sort((a,b)=>b[0]-a[0]||(b[1].n||0)-(a[1].n||0)).slice(0,TVM?60:14).map(x=>x[1])}
+  return out.sort((a,b)=>b[0]-a[0]||(b[1].n||0)-(a[1].n||0)).slice(0,TVM?30:14).map(x=>x[1])}
 const sugBox=document.createElement('div');sugBox.className='sug';sugBox.id='sug';sugBox.hidden=true;$('.top').append(sugBox);
 function sugBadge(r){return RID.has(r.id)&&r.mine==null?`<span class="tp" style="background:${col(P(r))}">${P(r)} %</span>`:r.s!=null||r.mine!=null?`${stars(r.s??r.mine)} · `:''}
 function showSug(){const v=$('#q').value;const L=suggest(v);const ql=v.trim().length>=2;if(TVM){document.documentElement.classList.toggle('qview',ql);sugBox.style.top=$('.top').getBoundingClientRect().bottom+'px'}
   if(!L.length){if(TVM&&ql){sugBox.innerHTML=`<div class="sh">🔍 Nic nenalezeno pro „${esc(v.trim())}“</div>`;sugBox.hidden=false}else sugBox.hidden=true;return}
-  sugBox.innerHTML=`<div class="sh">${TVM?'🔍 Výsledky · ':''}${L.length===(TVM?60:14)?'Prvních '+L.length:L.length} · „${esc(v.trim())}“ ve všech tipech i v tom, co jsi viděl</div><div class="strip"></div>`;
+  sugBox.innerHTML=`<div class="sh">${TVM?'🔍 Výsledky · ':''}${L.length===(TVM?30:14)?'Prvních '+L.length:L.length} · „${esc(v.trim())}“ ve všech tipech i v tom, co jsi viděl</div><div class="strip"></div>`;
   const s=sugBox.querySelector('.strip');L.forEach(r=>s.append(TVM?tvTile(r):xtile(r,sugBadge(r))));sugBox.hidden=false}
-$('#q').addEventListener('input',()=>{clearTimeout(window.__sq);window.__sq=setTimeout(showSug,120)});
+$('#q').addEventListener('input',()=>{clearTimeout(window.__sq);window.__sq=setTimeout(showSug,TVM?300:120)});
 $('#q').addEventListener('focus',()=>{if($('#q').value.trim().length>=2)showSug()});
 document.addEventListener('click',e=>{if(!TVM&&!e.target.closest('#sug,#q'))sugBox.hidden=true});
 document.addEventListener('keydown',e=>{if(!TVM&&e.key==='Escape')sugBox.hidden=true});
