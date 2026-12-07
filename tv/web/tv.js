@@ -1,6 +1,8 @@
 // Filmový tip on the projector: remote-control navigation, Stremio playback, and the web-only features hidden.
 (function () {
   if (window.__tv) return; window.__tv = 1;
+  // The page's own TV mode (html.tv) handles navigation, playback and Back itself: stay out of its way.
+  if (document.documentElement.classList.contains('tv')) return;
   var IDS = window.TV_IDS || {};   // ČSFD id -> "m:tt123" / "s:tt123" (ids.js)
   var css = document.createElement('style');
   css.textContent = [
@@ -135,6 +137,7 @@
     TV.toast('Trailer: ' + r.t);
     TV.open('https://www.youtube.com/results?search_query=' + encodeURIComponent((r.ot || r.t) + ' ' + r.y + ' trailer'));
   }
+  window.tvHold = function () { var a = onFilm(); var id = a && idOf(a); if (id) trailer(id); };
   var hold = null, held = false;
   function onFilm() { var a = document.activeElement; return a && (a.matches('article.card') || a.matches('a.tile')) ? a : null; }
   document.addEventListener('keydown', function (e) {
