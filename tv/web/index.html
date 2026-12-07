@@ -333,6 +333,24 @@ html.tv{--tvcol:184px;--tvgap:20px;--tvbar:23vh}
 .tv .chip,.tv .btn{font-size:19px;padding:7px 16px}
 .tv .hb span,.tv .hb em,.tv .dl,.tv .kpis{font-size:18px}
 .tv .tvbar .tvwhy h4{font-size:20px}
+/* TV v4: 6 velkých plakátů v řadě, styl Náhodných 5 */
+html.tv{--tvcol:262px;--tvgap:46px;--tvbar:31vh}
+.tv .grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:34px var(--tvgap);padding:6px 10px 0}
+.tv .tvt{gap:10px;border-radius:16px}
+.tv .tvt .pw{width:100%;height:auto;aspect-ratio:360/510;border-radius:14px;box-shadow:0 10px 26px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.35);transition:transform .16s ease,box-shadow .16s ease}
+.tv .tvt:focus .pw{transform:scale(1.06);box-shadow:0 0 0 5px #ffd400,0 16px 34px rgba(0,0,0,.6)}
+.tv .tvt .tt{font:600 24px/1.2 var(--display);height:2.4em;margin-top:6px;color:#eef0f5}
+.tv .tvt:focus .tt{color:#ffd400}
+.tv .tvt .tm{gap:10px;font-size:20px;color:#9aa2b1}
+.tv .tvt .tp{font:700 19px/1 var(--display);padding:5px 9px;border-radius:7px}
+.tv .tvt .cs{font:600 19px/1 var(--display);padding:5px 8px;border-radius:7px}
+.tv .tvt .ann{font-size:18px;position:absolute;z-index:2;top:10px;left:10px}
+.tv .tvt{position:relative}
+.tv .tvt .tk{font-size:19px}
+.tv .strip,.tv .panel .strip{grid-auto-columns:var(--tvcol);gap:var(--tvgap);padding:14px 10px 18px}
+.tv .tvpet .tvt .pw{height:var(--tvph);width:auto}
+.tv .tvbar{grid-template-columns:27% minmax(0,1fr) 23%}
+.tv .pgrid{grid-template-columns:1fr!important}
 .tvtoast{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:#222833;color:#fff;font-size:24px;padding:14px 28px;border-radius:14px;z-index:99;box-shadow:var(--shadow)}
 </style>
 </head>
@@ -389,10 +407,11 @@ html.tv{--tvcol:184px;--tvgap:20px;--tvbar:23vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796637553"></script>
+<script src="data.js?v=1796638500"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
+function sT(s,e){const f=Math.floor(s),h=s-f>=.5;return '★'.repeat(f)+(h?'½':'')+(e?'☆'.repeat(5-f-(h?1:0)):'')}
 const SER=new Map();RECS.forEach(r=>{if(r.ser&&r.spec!=='season'){if(!SER.has(r.ser))SER.set(r.ser,[]);SER.get(r.ser).push(r)}});
 let MORE=new Map();
 const $ = s => document.querySelector(s);
@@ -452,7 +471,7 @@ const ytq = r => 'https://www.youtube.com/results?search_query='+encodeURICompon
 function whyHtml(r){
   const links=`<div class="links"><a href="https://www.csfd.cz${r.u||('/film/'+r.id+'/')}" target="_blank" rel="noopener">ČSFD ↗</a><a href="${ytq(r)}" target="_blank" rel="noopener">Trailer ↗</a></div>`;
   const list=(r.pro.length||r.con.length)?`<h4>Co rozhodlo</h4><ul>${r.pro.map(t=>`<li class="p">${esc(t)}</li>`).join('')}${r.con.map(t=>`<li class="c">${esc(t)}</li>`).join('')}</ul>`:'';
-  const sim=r.sim.length?`<h4>Podobné, co jsi viděl</h4><div class="sim">${r.sim.map(x=>`<b>${esc(x[0])}</b> ${'★'.repeat(x[1])||'odpad'}`).join(' · ')}</div>`:'';
+  const sim=r.sim.length?`<h4>Podobné, co jsi viděl</h4><div class="sim">${r.sim.map(x=>`<b>${esc(x[0])}</b> ${x[1]?sT(x[1]):'odpad'}`).join(' · ')}</div>`:'';
   if(r.enjoy==null) return `<div class="nums">Podle toho, jak hodnotíš tenhle seriál</div>${list}${links}`;
   const n=fbNote(r);
   return `<div class="calc">
@@ -484,7 +503,7 @@ function card(r){
   if(r.want) tags.push('<span class="tag hot" title="Máš v Chci vidět na ČSFD">📌 Chci vidět</span>');
   if(r.news) tags.push(`<span class="tag hot">${r.type==='serial'?'🆕 nový seriál':r.news==='kino'?'🎬 v kinech':'📺 nově na VOD'}</span>`);
   if(r.spec==='season') tags.push(`<span class="tag hot">${r.future?'🗓 připravuje se':'📺 nová řada'}</span>`);
-  if(r.mine!=null) tags.push(`<span class="tag mine" title="Tvoje hodnocení">${'★'.repeat(r.mine)}${'☆'.repeat(5-r.mine)}</span>`);
+  if(r.mine!=null) tags.push(`<span class="tag mine" title="Tvoje hodnocení">${sT(r.mine,1)}</span>`);
   const mo=MORE.get(r.id);if(mo)tags.push(`<span class="tag grp" title="Zobrazit všechny díly">+${mo} ${mo===1?'další díl':mo<5?'další díly':'dalších dílů'}</span>`);
   el.innerHTML=`
     <a href="${url}" target="_blank" rel="noopener" aria-label="${esc(r.t)} na ČSFD"><img class="poster" loading="lazy" ${HOSTED?`data-pid="${r.id}"`:`src="${esc(r.p)}"`} alt="" onerror="this.style.visibility='hidden'"></a>
@@ -655,7 +674,7 @@ function renderProfile(){const P0=window.PROFILE;const p=$('#panel');if(!P0){p.i
   const hb=(l,w,em,c)=>`<div class="hb"><span>${l}</span><i style="--w:${w};${c?'--c:'+c:''}"></i><em>${em}</em></div>`;
   const grp=(rows)=>{const m=Math.max(...rows.map(x=>x.n));return rows.map(x=>{const cs=toS(x.csfd),d=cs==null?null:x.avg-cs;
     return hb(esc(x.k),x.n/m*100,`${x.n}× · ${num(x.avg.toFixed(1))}★${d==null?'':` <span class="${d>=0?'dplus':'dminus'}">${d>=0?'+':'−'}${num(Math.abs(d).toFixed(1))}</span>`}`,col(x.avg*20))}).join('')};
-  const fl=(rows)=>rows.map(x=>`<a href="https://www.csfd.cz/film/${x.id}/" target="_blank" rel="noopener"><b>${esc(x.t)}</b>${x.y?' ('+x.y+')':''} — ty ${x.s?'★'.repeat(x.s):'odpad'}, ČSFD ${x.r} %</a>`).join('');
+  const fl=(rows)=>rows.map(x=>`<a href="https://www.csfd.cz/film/${x.id}/" target="_blank" rel="noopener"><b>${esc(x.t)}</b>${x.y?' ('+x.y+')':''} — ty ${x.s?sT(x.s):'odpad'}, ČSFD ${x.r} %</a>`).join('');
   const cw=P0.corr>=.75?'hodně':P0.corr>=.55?'středně':'málo';const CR=(window.EXTRAS||{}).crowd;
   p.innerHTML=`<div class="pgrid">
    <div class="panel"><h2>Ve zkratce</h2><div class="kpis">
@@ -681,7 +700,7 @@ function renderFresh(){const u=window.UPDATED;const f=$('#fresh');if(!u){f.textC
 const RW={only5:false,picks:null};
 function rcard(r){const el=document.createElement('article');el.className='card';const url='https://www.csfd.cz/film/'+r.id+'/';
   el.innerHTML=`<a href="${url}" target="_blank" rel="noopener" aria-label="${esc(r.t)} na ČSFD"><img class="poster" loading="lazy" ${HOSTED?`data-pid="${r.id}"`:`src="${esc(r.p)}"`} alt="" onerror="this.style.visibility='hidden'"></a>
-    <div class="body"><div class="ttlrow"><a class="ttl" href="${url}" target="_blank" rel="noopener">${esc(r.t)}</a><span class="tag mine" title="Tvoje hodnocení">${'★'.repeat(r.s)}${'☆'.repeat(5-r.s)}</span></div>
+    <div class="body"><div class="ttlrow"><a class="ttl" href="${url}" target="_blank" rel="noopener">${esc(r.t)}</a><span class="tag mine" title="Tvoje hodnocení">${sT(r.s,1)}</span></div>
       <div class="meta">${r.y} · ${esc(r.c.join(' / '))}${r.len?' · '+r.len+' min':''}${r.ot&&r.ot!==r.t?' · <i>'+esc(r.ot)+'</i>':''}</div>
       ${r.g.length?`<div class="genres">${r.g.map(g=>`<span class="g">${esc(g)}</span>`).join('')}</div>`:''}
       <div class="people">${r.d.length?'<b>Režie</b> '+esc(r.d.join(', '))+' · ':''}${r.a.length?'<b>Hrají</b> '+esc(r.a.join(', ')):''}</div>
@@ -716,13 +735,13 @@ function renderTonight(){
   const g=$('#grid');g.innerHTML='';picks.forEach(r=>g.append(card(r)));}
 function renderTrack(){const T=window.TRACK||{n:0,rows:[]};const p=$('#panel');
   if(!T.n){p.innerHTML='<div class="panel"><p class="note" style="margin:0">Zatím nemám s čím srovnávat. Až uvidíš filmy z tipů a ohodnotíš je na ČSFD, při dalším přepočtu (každé pondělí, nebo když napíšeš Claudovi „přepočítej tipy“) se tu objeví, co model čekal a jak jsi to ohodnotil ty.</p></div>';return}
-  const rows=T.rows.map(r=>{const e=tipStars(r.pct),d=r.actual-e;return `<tr><td>${esc(r.t)} (${r.y})</td><td>${r.pct} %</td><td>≈ ${num(e.toFixed(1))} ★</td><td><b>${r.actual} ★</b></td><td>${(d>=0?'+':'')+num(d.toFixed(1))}</td><td>${Math.abs(d)<=0.5?'✓ trefa':d>0?'líbil se víc':'líbil se míň'}</td></tr>`}).join('');
+  const rows=T.rows.map(r=>{const e=tipStars(r.pct),d=r.actual-e;return `<tr><td>${esc(r.t)} (${r.y})</td><td>${r.pct} %</td><td>≈ ${num(e.toFixed(1))} ★</td><td><b>${num(r.actual)} ★</b></td><td>${(d>=0?'+':'')+num(d.toFixed(1))}</td><td>${Math.abs(d)<=0.5?'✓ trefa':d>0?'líbil se víc':'líbil se míň'}</td></tr>`}).join('');
   const hits=T.rows.filter(r=>Math.abs(r.actual-tipStars(r.pct))<=0.5).length;
   p.innerHTML=`<div class="panel"><p class="note" style="margin:0">${T.n} filmů · trefa u ${hits} z ${T.rows.length}${T.hit70!=null?` · z tipů 70 %+ jsi ${Math.round(T.hit70*100)} % dal 4–5 ★`:''}</p>
    <p class="note" style="margin:6px 0 0">Tip převádím na hvězdy jednoduše: 40 % ≈ 2,5★, 55 % ≈ 3★, 70 % ≈ 4★, 90 % ≈ 5★. Trefa = tvoje hodnocení se liší nejvýš o půl hvězdy.</p>
    <div class="tw"><table><thead><tr><th>Film</th><th>Tip</th><th>Čekal jsem</th><th>Ty</th><th>Rozdíl</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   if(document.documentElement.classList.contains('tv')){p.querySelector('.tw').remove();const g=$('#grid');T.rows.forEach(r=>{const e=tipStars(r.pct),ok=Math.abs(r.actual-e)<=0.5;const el=card({id:r.id,t:r.t,y:r.y,pct:r.pct,p:r.p});
-    el.insertAdjacentHTML('beforeend',`<div class="tk">čekal ≈${num(e.toFixed(1))}★ · ty ${r.actual}★ <b class="${ok?'':'no'}">${ok?'✓':'✗'}</b></div>`);g.append(el)})}}
+    el.insertAdjacentHTML('beforeend',`<div class="tk">čekal ≈${num(e.toFixed(1))}★ · ty ${num(r.actual)}★ <b class="${ok?'':'no'}">${ok?'✓':'✗'}</b></div>`);g.append(el)})}}
 const tipStars=p=>Math.max(0.5,Math.min(5,Math.round((0.5+p/20)*4)/4));
 
 /* ---------- newer parts: pick for me, together, year, collections, anniversaries ---------- */
@@ -731,7 +750,7 @@ const RID=new Map(RECS.map(r=>[r.id,r]));
 const avail=r=>r&&r.mine==null&&r.spec!=='season'&&!seen.has(r.id)&&fb[r.id]!==-1&&!isDoc(r);
 const furl=o=>{const r=RID.get(o.id);return 'https://www.csfd.cz'+(r&&r.u?r.u:'/film/'+o.id+'/')};
 const lety=n=>n===1?'rok':n>=2&&n<=4?'roky':'let';
-const stars=s=>s==null?'':s===0?'odpad':'★'.repeat(s)+'☆'.repeat(5-s);
+const stars=s=>s==null?'':s===0?'odpad':sT(s,1);
 function xtile(o,badge){const r=RID.get(o.id);const a=document.createElement('a');a.className='tile';a.href=furl(o);a.target='_blank';a.rel='noopener';
   const src=o.p||(r&&r.p)||'';
   a.innerHTML=`<img class="poster" loading="lazy" ${HOSTED?`data-pid="${o.id}"`:`src="${esc(src)}"`} alt="" onerror="this.style.visibility='hidden'"><div class="tt">${esc(o.t||(r&&r.t)||'')}</div><div class="tm">${badge||''}${esc(o.y||(r&&r.y)||'')}</div>`;
