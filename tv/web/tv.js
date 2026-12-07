@@ -128,11 +128,28 @@
     if (back && document.contains(back)) back.focus({ preventScroll: true });
     return true;
   }
-  // OK on a card or tile opens the detail (inner links/buttons are not reachable by the remote any more).
+  // OK on a card or tile: short press plays in Stremio, long press (hold ~0.6 s) opens the trailer.
+  function idOf(el) { var a = el.matches('a[href]') ? el : el.querySelector('a[href*="csfd.cz/film/"]'); return a && csfdId(a.href); }
+  function trailer(id) {
+    var r = rec(id); if (!r) return;
+    TV.toast('Trailer: ' + r.t);
+    TV.open('https://www.youtube.com/results?search_query=' + encodeURIComponent((r.ot || r.t) + ' ' + r.y + ' trailer'));
+  }
+  var hold = null, held = false;
+  function onFilm() { var a = document.activeElement; return a && (a.matches('article.card') || a.matches('a.tile')) ? a : null; }
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' || D) return;
-    var a = document.activeElement;
-    if (a && (a.matches('article.card') || a.matches('a.tile'))) { e.preventDefault(); e.stopPropagation(); openDetail(a); }
+    var a = onFilm(); if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    if (hold || e.repeat) return;
+    held = false;
+    hold = setTimeout(function () { held = true; var id = idOf(a); if (id) trailer(id); }, 600);
+  }, true);
+  document.addEventListener('keyup', function (e) {
+    if (e.key !== 'Enter' || !hold) return;
+    e.preventDefault(); e.stopPropagation();
+    clearTimeout(hold); hold = null;
+    var a = onFilm(); if (!held && a) { var id = idOf(a); if (id) play(id); }
   }, true);
 
   // Links: a ČSFD film plays in Stremio; other links (trailers) open outside; never navigate the page away.
@@ -140,7 +157,7 @@
     if (D && D.contains(e.target)) return;
     var a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
-    if (a.matches('a.tile')) { e.preventDefault(); e.stopPropagation(); openDetail(a); return; }
+    if (a.matches('a.tile')) { e.preventDefault(); e.stopPropagation(); var ti = csfdId(a.href); if (ti) play(ti); return; }
     var href = a.getAttribute('href') || '';
     if (href.charAt(0) === '#' || href === '' || href.indexOf('javascript:') === 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -212,7 +229,8 @@
     var dr = document.getElementById('drawer');
     if (dr && !dr.hidden) { try { openF(false); } catch (e) { dr.hidden = true; } return true; }
     try { if (st.ser) { st.ser = null; render(); return true; } } catch (e) {}
-    if (window.scrollY > 300) { window.scrollTo(0, 0); var t = document.querySelector('#tabs button,#tabs a'); if (t) t.focus(); return true; }
+    var on = document.querySelector('#tabs .tab.on'), a = document.activeElement;
+    if (on && a !== on) { window.scrollTo(0, 0); on.focus({ preventScroll: true }); return true; }
     return false;
   };
 
