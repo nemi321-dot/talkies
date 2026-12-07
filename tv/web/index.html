@@ -354,7 +354,8 @@ html.tv{--tvcol:262px;--tvgap:46px;--tvbar:31vh}
 .tv .pgrid .panel{padding:18px 22px}
 .tv .pgrid .strip{display:grid;grid-auto-flow:row;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-columns:auto;overflow:visible;gap:30px var(--tvgap);padding:12px 10px 6px}
 .tv .pgrid .tvt .pw{transition:none}
-.tv .pgrid{zoom:.87;gap:14px!important}.tv .pgrid .strip{gap:24px 38px}
+.tv .pgrid{gap:14px!important}.tv .pgrid .strip{grid-template-columns:repeat(7,minmax(0,1fr));gap:24px 34px}
+.tv .pgrid .panel{font-size:17px}.tv .pgrid .panel h2,.tv .pgrid .panel h3,.tv .pgrid .panel b{font-size:22px}.tv .pgrid .tvt .tt{font-size:21px}.tv .pgrid .tvt .tm{font-size:17px}
 .tv .tvbar .sc b.tpb,.tv .tvbar .sc .tpb{font:700 21px/1 var(--display);padding:5px 10px;border-radius:8px;color:#fff}.tv .tpp{font-size:16px;color:#8a92a2}.tv .tvt .tp{color:#fff}
 .tv .tvt.nost .pw{opacity:.4}.tv .tvt.nost:focus .pw{opacity:.75}.tv .tvt .nsl{font-size:17px;color:#e0a040;margin-top:-2px}.tv .tvbar .nsb{font-size:18px;color:#e0a040;margin-bottom:6px}
 html.tv{--tvbar:25.5vh}
@@ -422,7 +423,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796640925"></script>
+<script src="data.js?v=1796641544"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
