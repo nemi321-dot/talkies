@@ -436,7 +436,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796643020"></script><script src="plots.js?v=1796643088"></script>
+<script src="data.js?v=1796643143"></script><script src="plots.js?v=1796643212"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -1132,7 +1132,8 @@ if(TVM){
     if(cur&&!cur.closest('#tvf')&&!(dir==='right'&&cur.closest('#tabs')))L=L.filter(e=>e.id!=='q'||e===cur);return L};
   function ensureVis(el){const r=el.getBoundingClientRect();const top=$('.top').getBoundingClientRect().bottom+14;const bot=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-14;
     if(el.closest('#sug')){const r2=el.getBoundingClientRect(),sb=sugBox.getBoundingClientRect(),lim=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-20;if(r2.bottom>lim)sugBox.scrollTop+=r2.bottom-lim+20;else if(r2.top<sb.top+50)sugBox.scrollTop-=sb.top+50-r2.top}
-    if(!el.closest('.top')){const pad=el.classList.contains('tvt')?24:10;if(r.top-pad<top||r.bottom+pad>bot){const want=top+Math.max(0,(bot-top-r.height)/2);scrollBy(0,r.top-want)}}
+    const cp=el.closest('.colp');if(cp){const pr=cp.getBoundingClientRect();if(Math.abs(pr.top-top)>4&&(pr.height<=bot-top||r.bottom+10>bot||r.top<top))scrollBy(0,pr.height<=bot-top?pr.top-top:r.bottom+10-bot)}
+    else if(!el.closest('.top')){const pad=el.classList.contains('tvt')?24:10;if(r.top-pad<top||r.bottom+pad>bot){const want=top+Math.max(0,(bot-top-r.height)/2);scrollBy(0,r.top-want)}}
     const s=el.closest('.strip,#tabs');if(s){const sr=s.getBoundingClientRect(),q=el.getBoundingClientRect();if(q.left<sr.left+8)s.scrollLeft-=sr.left-q.left+30;else if(q.right>sr.right-8)s.scrollLeft+=q.right-sr.right+30}}
   let _ti=0,_tid=null;function tvInfoD(id){_tid=id;clearTimeout(_ti);_ti=setTimeout(()=>requestAnimationFrame(()=>tvInfo(_tid)),80)}
   function focusEl(el){if(!el)return;el.focus({preventScroll:true});if(!el.closest('#sug,#tvf'))tvSave(el);if(el.classList.contains('tvt'))tvInfoD(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
