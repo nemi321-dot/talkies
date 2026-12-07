@@ -247,6 +247,7 @@ html.tv{scroll-behavior:auto;color-scheme:dark}
 .tv .grid{grid-template-columns:repeat(7,1fr);gap:30px 24px}
 .tvt{display:grid;gap:6px;min-width:0;cursor:pointer;border-radius:12px;outline-offset:6px!important}
 .tvt .pw{position:relative;aspect-ratio:360/510;border-radius:10px;overflow:hidden;background:var(--surface2)}
+.tvt .pw .nop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;font-weight:600;color:var(--muted,#9aa)}.tvt .pw img{position:relative}
 .tvt img{width:100%;height:100%;object-fit:cover;display:block}
 .tvt .tt{font:600 28px/1.2 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tvt .tm{display:flex;gap:8px;align-items:center;font-size:20px;color:var(--muted);flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
@@ -954,7 +955,7 @@ window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS
 /* ---------- search suggestions (both modes) + TV mode (projector) ---------- */
 const TVM=document.documentElement.classList.contains('tv');
 const RWID=new Map((window.REWATCH||[]).map(r=>[r.id,r]));
-const TVO=new Map();const recOf=o=>RID.get(o.id)||RWID.get(o.id)||TVO.get(o.id)||o;
+const TVO=new Map();const tvX=id=>(window.TV_EXTRA||{})[id];const recOf=o=>{const r=RID.get(o.id)||RWID.get(o.id)||TVO.get(o.id)||o,x=tvX(o.id);if(!x)return r;const m=Object.assign({},x,r);for(const k in x)if(!r[k]||(Array.isArray(r[k])&&!r[k].length)||(k==='p'&&String(r.p).startsWith('data:')))m[k]=x[k];return m};
 const nrm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const SIDX=[...RECS.filter(r=>r.spec!=='season'),...(window.REWATCH||[]).filter(r=>!RID.has(r.id))].map(r=>[r,nrm(r.t),nrm(r.ot),nrm((r.d||[]).join(' ')+' '+(r.a||[]).join(' '))]);
 function suggest(q){q=nrm(q).trim();if(q.length<2)return [];const out=[];
@@ -982,7 +983,7 @@ function tvTrailer(o){const r=recOf(o);const u='https://www.youtube.com/results?
 function tvPct(r,o){return RID.has(r.id)&&r.mine==null&&r.pct!=null?P(r):(o&&o.pct!=null?o.pct:null)}
 function tvTile(o,badge){if(!TVO.has(o.id))TVO.set(o.id,o);const r=recOf(o);const d=document.createElement('div');d.className='tvt';d.tabIndex=0;d.dataset.id=o.id;
   const pc=tvPct(r,o),cs=r.r??o.r,my=r.s??(r.mine!=null?r.mine:null);
-  d.innerHTML=`<div class="pw"><img data-src="${esc(big(o.p||r.p))}" alt="" onerror="this.style.visibility='hidden'"></div><div class="tt">${esc(r.t||o.t)}</div>
+  d.innerHTML=`<div class="pw"><span class="nop">${esc(r.t||o.t)}</span><img data-src="${esc(big((o.p&&!String(o.p).startsWith('data:')?o.p:'')||r.p))}" alt="" onerror="this.style.visibility='hidden'"></div><div class="tt">${esc(r.t||o.t)}</div>
     <div class="tm">${pc!=null?`<span class="tp" style="background:${col(pc)}">${pc} %</span>`:my!=null?`<span class="my">${my}★</span>`:''}<span>${esc(r.y||o.y||'')}</span>${cs!=null?`<span class="cs" title="ČSFD">${Math.floor(cs)} %</span>`:''}</div>`;
   const an=badge&&(String(badge).match(/(\d+ (?:rok|roky|let))/)||[])[1];if(an)d.insertAdjacentHTML('afterbegin',`<span class="ann">${an}</span>`);
   d.onclick=()=>tvPlay(o.id);const im=d.querySelector('img');if(tvIO)tvIO.observe(im);else im.src=im.dataset.src;return d}
