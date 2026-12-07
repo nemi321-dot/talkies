@@ -442,7 +442,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796643352"></script>
+<script src="data.js?v=1796663630"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -1201,5 +1201,5 @@ if(TVM){
 }
 renderTabs();buildFilters();render();renderFresh();
 </script>
-<script>addEventListener("load",()=>setTimeout(async()=>{const v=1796652190;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
+<script>addEventListener("load",()=>setTimeout(async()=>{const v=1796665100;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
 </html>

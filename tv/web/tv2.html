@@ -113,11 +113,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   addEventListener('keydown',e=>{last=e.key+'/'+e.keyCode;show()},true);addEventListener('error',e=>{last+=' ERR '+(e.message||'')+' @'+(e.lineno||'');show()});addEventListener('resize',()=>{fit();show()});fit();show();setInterval(show,3000)})();
 </script>
 
-<script src="data.js?v=1796655761"></script>
-<script src="ids.js?v=1796655761"></script>
+<script src="data.js?v=1796665102"></script>
+<script src="ids.js?v=1796665102"></script>
 <script>
 // art.js (backdrops + taglines): fetch, not <script src>, because raw.githubusercontent.com serves text/plain with nosniff
-(async function(){const n="art.js?v=1796655761";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
+(async function(){const n="art.js?v=1796665102";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
   window.TV_ART=JSON.parse(t.slice(14,t.lastIndexOf(";")));window.__artSrc=u.startsWith("http")?"raw":"local";if(window.__artOk)__artOk();break}catch(e){}}})();
 </script>
 <script>
@@ -421,7 +421,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- start ---------- */
 window.__artOk=()=>{hLast=null;hero()};
 restore();
-addEventListener('load',()=>setTimeout(async()=>{const v='1796655761';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
+addEventListener('load',()=>setTimeout(async()=>{const v='1796665102';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
   for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const PL=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';for(')));window.TV_PLOTS=PL;for(const x of RECS){const p=PL[x.id];if(p)x.plot=p}hLast=null;hero();break}catch(e){}}},400));
 })();
 </script>
