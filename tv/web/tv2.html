@@ -2,7 +2,7 @@
 <html lang="cs" class="tv">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=1920">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Filmový tip TV</title>
 <style>
 :root{--bg:#0b0d12;--s1:#151922;--s2:#1d2230;--line:#2a3040;--tx:#eef1f6;--mu:#9aa3b5;--acc:#e0453a;--good:#2e9e5b;--warn:#e6b422;--menu:90px;--heroH:46vh;--pw:200px;--ph:285px;--step:224px;--rowh:420px;--left:136px}
@@ -26,7 +26,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #hero{position:fixed;left:var(--menu);right:0;top:0;height:var(--heroH);overflow:hidden;background:#0b0d12}
 #hbg{position:absolute;right:0;top:0;height:100%;width:56%;object-fit:cover;object-position:center 25%;opacity:.42}
 #hshade{position:absolute;inset:0;background:linear-gradient(90deg,#0b0d12 38%,rgba(11,13,18,.75) 55%,rgba(11,13,18,0) 80%),linear-gradient(0deg,#0b0d12 0%,rgba(11,13,18,0) 30%)}
-#hin{position:absolute;left:46px;top:44px;width:62%;display:grid;gap:10px}
+#hin{position:absolute;left:46px;top:44px;width:calc(100% - 620px);max-width:1150px;display:grid;gap:10px}
 #hin h1{margin:0;font:800 54px/1.08 system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.5px}
 #hin .m{color:#c9cfdb;font-size:23px}
 #hin .sc{display:flex;gap:14px;align-items:center;font-size:22px}
@@ -37,7 +37,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #hin .pp span{color:var(--mu)}
 #hin .fromc{font-size:21px;color:#ffd400}
 #hin .warn{font-size:20px;color:#ff9b6b}
-#hwhy{position:absolute;right:56px;bottom:40px;width:470px;font-size:21px;color:#dfe3ea;display:grid;gap:6px}
+#hwhy{position:absolute;right:46px;bottom:40px;width:500px;max-height:60%;overflow:hidden;font-size:21px;color:#dfe3ea;display:grid;gap:6px}
 #hwhy h4{margin:0 0 2px;font-size:19px;color:#ffd400;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 #hwhy div::before{content:"✓ ";color:#55c27f}
 /* keyboard (search) */
@@ -88,8 +88,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 <section id="rows"><div id="rc"></div></section>
 <div id="empty" hidden></div>
 <div id="toast" hidden></div>
-<script src="data.js?v=1796652720"></script>
-<script src="ids.js?v=1796652720"></script>
+<script src="data.js?v=1796653009"></script>
+<script src="ids.js?v=1796653009"></script>
 <script>
 (function(){
 const $=s=>document.querySelector(s);
@@ -324,7 +324,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* ---------- start ---------- */
 restore();
-addEventListener('load',()=>setTimeout(async()=>{const v='1796652720';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
+addEventListener('load',()=>setTimeout(async()=>{const v='1796653009';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
   for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const PL=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';for(')));window.TV_PLOTS=PL;for(const x of RECS){const p=PL[x.id];if(p)x.plot=p}hLast=null;hero();break}catch(e){}}},400));
 })();
 </script>
