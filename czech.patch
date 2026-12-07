@@ -4728,7 +4728,7 @@ new file mode 100644
 index 0000000..7d445f1
 --- /dev/null
 +++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,257 @@
 +package cz.filmovytip.tv;
 +
 +import android.app.Activity;
@@ -4771,7 +4771,7 @@ index 0000000..7d445f1
 +public class MainActivity extends Activity {
 +    private static final String TAG = "FilmovyTip";
 +    private static final String BASE = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/";
-+    private static final String[] FILES = {"index.html", "data.js", "ids.js", "tv.js", "plots.js"};
++    private static final String[] FILES = {"index.html", "data.js", "ids.js", "tv.js", "plots.js", "tv2.html"};
 +    /** The page's own address: "localhost" makes the app use direct poster links (no poster packs). */
 +    private static final String HOST = "https://localhost/";
 +
@@ -4839,7 +4839,13 @@ index 0000000..7d445f1
 +
 +    private void show() {
 +        loaded = true;
-+        web.loadUrl(HOST + "index.html");
++        // Which page to open: "am start ... --es page tv2.html" switches it and remembers the choice.
++        android.content.SharedPreferences sp = getSharedPreferences("tip", MODE_PRIVATE);
++        String p = getIntent().getStringExtra("page");
++        if (p != null && p.matches("[a-z0-9]+\\.html")) sp.edit().putString("page", p).apply();
++        String page = sp.getString("page", "index.html");
++        if (!new File(dir, page).exists()) page = "index.html";
++        web.loadUrl(HOST + page);
 +    }
 +
 +    @Override
