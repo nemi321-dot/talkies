@@ -4725,10 +4725,10 @@ index 0000000..ab06183
 +})();
 diff --git a/tip/src/main/java/cz/filmovytip/tv/MainActivity.java b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 new file mode 100644
-index 0000000..95e846c
+index 0000000..943d488
 --- /dev/null
 +++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,250 @@
 +package cz.filmovytip.tv;
 +
 +import android.app.Activity;
@@ -4946,8 +4946,30 @@ index 0000000..95e846c
 +        }
 +    }
 +
++    private boolean okLong;
++    private final Runnable okHold = () -> {
++        okLong = true;
++        web.evaluateJavascript("window.tvHold&&tvHold()", null);
++    };
++
 +    @Override
 +    public boolean dispatchKeyEvent(KeyEvent e) {
++        int k = e.getKeyCode();
++        // OK: the system eats long presses before the page sees them, so time it here.
++        // Short press -> a normal Enter for the page; held 0.6 s -> window.tvHold() (trailer).
++        if (loaded && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
++            if (e.getAction() == KeyEvent.ACTION_DOWN) {
++                if (e.getRepeatCount() == 0) { okLong = false; ui.postDelayed(okHold, 600); }
++            } else if (e.getAction() == KeyEvent.ACTION_UP) {
++                ui.removeCallbacks(okHold);
++                if (!okLong) {
++                    long t = android.os.SystemClock.uptimeMillis();
++                    web.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0));
++                    web.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0));
++                }
++            }
++            return true;
++        }
 +        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && loaded) {
 +            if (e.getAction() == KeyEvent.ACTION_UP) web.evaluateJavascript("window.tvBack&&tvBack()", v -> {
 +                if (!"true".equals(v)) finish();
