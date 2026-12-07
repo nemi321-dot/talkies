@@ -4725,10 +4725,10 @@ index 0000000..ab06183
 +})();
 diff --git a/tip/src/main/java/cz/filmovytip/tv/MainActivity.java b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 new file mode 100644
-index 0000000..943d488
+index 0000000..dd68d46
 --- /dev/null
 +++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,251 @@
 +package cz.filmovytip.tv;
 +
 +import android.app.Activity;
@@ -4796,6 +4796,7 @@ index 0000000..943d488
 +        s.setDomStorageEnabled(true);
 +        s.setMediaPlaybackRequiresUserGesture(true);
 +        s.setTextZoom(100);
++        web.setInitialScale(50);   // the projector reports a 960-px-wide page; lay it out at 1920
 +        web.addJavascriptInterface(new Bridge(), "TV");
 +        web.setWebViewClient(new Client());
 +        root.addView(web);
