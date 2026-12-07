@@ -312,6 +312,26 @@ html.tv{--tvcol:208px;--tvph:214px;--tvgap:22px;--tvbar:25vh}
 .tvpet{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:36px;margin-top:20px;--tvph:380px}
 .tvpet .tvt .pw{height:var(--tvph)}
 .tvpet .tvt .tt{font-size:28px}
+/* TV v3: posters fill the column, 9 columns, smaller text (peer request) */
+html.tv{--tvcol:184px;--tvgap:20px;--tvbar:23vh}
+.tv .grid{grid-template-columns:repeat(9,minmax(0,1fr));gap:22px var(--tvgap)}
+.tv .tvt{gap:5px}
+.tv .tvt .pw{width:100%;height:auto;aspect-ratio:360/510}
+.tv .tvt .tt{font-size:22px;line-height:1.15;height:2.3em}
+.tv .tvt .tm{font-size:20px;gap:7px}
+.tv .tvt .tp{font-size:20px;padding:4px 8px}
+.tv .tvt .cs{font-size:20px;padding:4px 7px}
+.tv .tvt .ann{font-size:18px}
+.tv .tvt .tk{font-size:19px;color:#c9ced8}
+.tv .tvt .tk b{color:#4fd08f}.tv .tvt .tk b.no{color:var(--bad)}
+.tv .strip,.tv .panel .strip{grid-auto-columns:var(--tvcol);gap:var(--tvgap)}
+.tv .tvpet .tvt .pw{height:var(--tvph);width:auto}
+.tv .panel{font-size:19px}
+.tv .rowh h2,.tv .panel h2{font-size:26px}
+.tv .rowh span,.tv .note{font-size:18px}
+.tv .chip,.tv .btn{font-size:19px;padding:7px 16px}
+.tv .hb span,.tv .hb em,.tv .dl,.tv .kpis{font-size:18px}
+.tv .tvbar .tvwhy h4{font-size:20px}
 .tvtoast{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:#222833;color:#fff;font-size:24px;padding:14px 28px;border-radius:14px;z-index:99;box-shadow:var(--shadow)}
 </style>
 </head>
@@ -368,7 +388,7 @@ html.tv{--tvcol:208px;--tvph:214px;--tvgap:22px;--tvbar:25vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796635046"></script>
+<script src="data.js?v=1796637553"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -695,9 +715,14 @@ function renderTonight(){
   const g=$('#grid');g.innerHTML='';picks.forEach(r=>g.append(card(r)));}
 function renderTrack(){const T=window.TRACK||{n:0,rows:[]};const p=$('#panel');
   if(!T.n){p.innerHTML='<div class="panel"><p class="note" style="margin:0">Zatím nemám s čím srovnávat. Až uvidíš filmy z tipů a ohodnotíš je na ČSFD, při dalším přepočtu (každé pondělí, nebo když napíšeš Claudovi „přepočítej tipy“) se tu objeví, co model čekal a jak jsi to ohodnotil ty.</p></div>';return}
-  const rows=T.rows.map(r=>`<tr><td>${esc(r.t)} (${r.y})</td><td>${r.pct} %</td><td>${num(r.st.toFixed(1))} ★</td><td><b>${r.actual} ★</b></td><td>${(r.actual-r.st>=0?'+':'')+num((r.actual-r.st).toFixed(1))}</td></tr>`).join('');
-  p.innerHTML=`<div class="panel"><p class="note" style="margin:0">${T.n} filmů · průměrná chyba ${num(T.mae)} ★${T.hit70!=null?` · z tipů 70 %+ jsi ${Math.round(T.hit70*100)} % dal 4–5 ★`:''}</p>
-   <div class="tw"><table><thead><tr><th>Film</th><th>Tip</th><th>Odhad</th><th>Ty</th><th>Rozdíl</th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
+  const rows=T.rows.map(r=>{const e=tipStars(r.pct),d=r.actual-e;return `<tr><td>${esc(r.t)} (${r.y})</td><td>${r.pct} %</td><td>≈ ${num(e.toFixed(1))} ★</td><td><b>${r.actual} ★</b></td><td>${(d>=0?'+':'')+num(d.toFixed(1))}</td><td>${Math.abs(d)<=0.5?'✓ trefa':d>0?'líbil se víc':'líbil se míň'}</td></tr>`}).join('');
+  const hits=T.rows.filter(r=>Math.abs(r.actual-tipStars(r.pct))<=0.5).length;
+  p.innerHTML=`<div class="panel"><p class="note" style="margin:0">${T.n} filmů · trefa u ${hits} z ${T.rows.length}${T.hit70!=null?` · z tipů 70 %+ jsi ${Math.round(T.hit70*100)} % dal 4–5 ★`:''}</p>
+   <p class="note" style="margin:6px 0 0">Tip převádím na hvězdy jednoduše: 40 % ≈ 2,5★, 55 % ≈ 3★, 70 % ≈ 4★, 90 % ≈ 5★. Trefa = tvoje hodnocení se liší nejvýš o půl hvězdy.</p>
+   <div class="tw"><table><thead><tr><th>Film</th><th>Tip</th><th>Čekal jsem</th><th>Ty</th><th>Rozdíl</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  if(document.documentElement.classList.contains('tv')){p.querySelector('.tw').remove();const g=$('#grid');T.rows.forEach(r=>{const e=tipStars(r.pct),ok=Math.abs(r.actual-e)<=0.5;const el=card({id:r.id,t:r.t,y:r.y,pct:r.pct,p:r.p});
+    el.insertAdjacentHTML('beforeend',`<div class="tk">čekal ≈${num(e.toFixed(1))}★ · ty ${r.actual}★ <b class="${ok?'':'no'}">${ok?'✓':'✗'}</b></div>`);g.append(el)})}}
+const tipStars=p=>Math.max(0.5,Math.min(5,Math.round((0.5+p/20)*4)/4));
 
 /* ---------- newer parts: pick for me, together, year, collections, anniversaries ---------- */
 const EX=window.EXTRAS||{};const TOG=window.TOGETHER||{};
@@ -975,6 +1000,7 @@ function tvInfo(id){const r=recOf({id});if(!r||!r.t){tvBar.hidden=true;return}
   if(pl.scrollHeight>pl.clientHeight+4){let w=0;tvBar._s=setInterval(()=>{if(++w<40)return;pl.scrollTop+=1;if(pl.scrollTop+pl.clientHeight>=pl.scrollHeight){clearInterval(tvBar._s)}},60)}}
 if(TVM){
   HEAD.vyber=['Vyber za mě','slepý tip, nebo film mimo tvoji bublinu'];
+  {const i=TABS.findIndex(t=>t[0]==='dvou');if(i>=0)TABS.splice(i,1);if(st.tab==='dvou')st.tab='tipy'}
   document.body.append(tvBar);delete document.documentElement.dataset.theme;
   // filter row + search under the tabs
   const TF={len:false,g:0,from:0};const YF=[[0,'Od roku: vše'],[2000,'2000+'],[2015,'2015+'],[2021,'2021+']];
@@ -1015,24 +1041,25 @@ if(TVM){
       <div class="pl">${esc(hide?mask(r,r.plot):r.plot||'')}</div>
       <div class="acts"><button class="pri" id="tvplay">▶ Přehrát ve Stremiu</button>${hide?'<button id="tvopen">👀 Odkrýt</button>':''}<button id="tvnext">Další tip</button></div></div>`;
     p.append(bx);bx.querySelector('#tvplay').onclick=()=>tvPlay(r.id);
-    const o=bx.querySelector('#tvopen');if(o)o.onclick=()=>{SL.open=true;render();$('#tvplay')&&$('#tvplay').focus()};
+    const o=bx.querySelector('#tvopen');if(o)o.onclick=()=>{SL.open=true;render();const b=$('#tvplay');if(b)focusEl(b)};
     bx.querySelector('#tvnext').onclick=()=>{if(PK.mode==='slepy')slNew();else BB.k++;render();$('#tvplay')&&$('#tvplay').focus()};
     setTimeout(()=>{if(document.activeElement===document.body||!document.activeElement)$('#tvplay')&&$('#tvplay').focus({preventScroll:true})},0)};
-  const tvFonts=()=>{for(const el of document.querySelectorAll('#panel *')){if(el.closest('.tvt,.tvbig'))continue;const fs=parseFloat(getComputedStyle(el).fontSize);if(fs<20)el.style.fontSize='20px'}};
+  const tvFonts=()=>{for(const el of document.querySelectorAll('#panel *')){if(el.closest('.tvt,.tvbig'))continue;const fs=parseFloat(getComputedStyle(el).fontSize);if(fs<17)el.style.fontSize='17px'}};
   const _render=render;render=function(){_render();renderTvf();tvFonts()};
   const _go=go;go=function(k){_go(k);const t=$('#tabs .tab.on');if(t){t.focus({preventScroll:true});t.scrollIntoView({inline:'nearest',block:'nearest'})}tvBar.hidden=true};
   // spatial navigation
   const NAV='#tabs .tab,#tvf button,#tvf input,#sug .tvt,main .tvt,#panel button,#panel input,#foot button';
   const vis=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&!el.disabled};
-  const navEls=()=>{let L=[...document.querySelectorAll(NAV)].filter(vis);if(!sugBox.hidden)L=L.filter(e=>e.closest('.top'));return L};
+  const navEls=(cur,dir)=>{let L=[...document.querySelectorAll(NAV)].filter(vis);if(!sugBox.hidden)L=L.filter(e=>e.closest('.top'));
+    if(cur&&!cur.closest('#tvf')&&!(dir==='right'&&cur.closest('#tabs')))L=L.filter(e=>e.id!=='q'||e===cur);return L};
   function ensureVis(el){const r=el.getBoundingClientRect();const top=$('.top').getBoundingClientRect().bottom+14;const bot=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-14;
     if(!el.closest('.top')){if(r.top<top)scrollBy(0,r.top-top);else if(r.bottom>bot)scrollBy(0,Math.min(r.bottom-bot,r.top-top))}
     const s=el.closest('.strip,#tabs');if(s){const sr=s.getBoundingClientRect(),q=el.getBoundingClientRect();if(q.left<sr.left+8)s.scrollLeft-=sr.left-q.left+30;else if(q.right>sr.right-8)s.scrollLeft+=q.right-sr.right+30}}
   function focusEl(el){if(!el)return;el.focus({preventScroll:true});if(el.classList.contains('tvt'))tvInfo(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
     if(el.closest('#grid')){const g=$('#grid').children;let i=0;for(;i<g.length&&g[i]!==el;i++);if(i>=g.length-16&&TVN<TVL.length)tvMore()}}
-  function move(dir){const cur=document.activeElement;const L=navEls();
+  function move(dir){const cur=document.activeElement;const L=navEls(cur,dir);
     if(!cur||cur===document.body||!L.includes(cur)){focusEl($('#tabs .tab.on')||L[0]);return}
-    if(dir==='down'&&cur.closest('#tabs')){const f=L.find(e=>e.classList.contains('tvt')&&!e.closest('#sug'))||$('#tvplay')||L.find(e=>e.closest('#panel,#foot'))||L.find(e=>!e.closest('#tabs'));if(f){focusEl(f);return}}
+    if(dir==='down'&&cur.closest('#tabs')){const f=L.find(e=>e.classList.contains('tvt')&&!e.closest('#sug'))||$('#tvplay')||L.find(e=>e.closest('#panel,#foot'));if(f){focusEl(f);return}scrollBy(0,innerHeight*.35);return}
     if(dir==='down'&&cur.id==='q'&&!sugBox.hidden){focusEl(sugBox.querySelector('.tvt'));return}
     if(dir==='up'&&cur.closest('#sug')){focusEl($('#q'));return}
     if(dir==='up'&&cur.closest('#tvf')){focusEl($('#tabs .tab.on'));return}
@@ -1058,7 +1085,7 @@ if(TVM){
     if(k==='Escape'||k==='GoBack'||k==='BrowserBack'){e.preventDefault();e.stopImmediatePropagation();if(!window.tvBack())toast('Tady by se aplikace zavřela');return}
     if(k==='Enter'&&el&&el.classList.contains('tvt')){e.preventDefault();if(!e.repeat)tvPlay(+el.dataset.id);return}
     if(k==='Enter'&&el&&el.tagName==='BUTTON'){e.preventDefault();if(e.repeat)return;const lab=el.textContent,inTabs=el.closest('#tabs'),inTvf=el.closest('#tvf'),inPanel=el.closest('#panel');el.click();
-      if(!document.activeElement||document.activeElement===document.body||!document.contains(el)){const pool=[...document.querySelectorAll(inTabs?'#tabs .tab':inTvf?'#tvf button':inPanel?'#panel button':'main .tvt')];
+      if(!document.activeElement||document.activeElement===document.body){const pool=[...document.querySelectorAll(inTabs?'#tabs .tab':inTvf?'#tvf button':inPanel?'#panel button':'main .tvt')];
         focusEl(pool.find(b=>b.textContent===lab)||pool.find(b=>b.classList.contains('on'))||pool[0]||$('#tabs .tab.on'))}return}
     if(k==='Enter'&&el&&el.id==='q'){if(!sugBox.hidden){e.preventDefault();const f=sugBox.querySelector('.tvt');if(f)focusEl(f)}}
   },true);
