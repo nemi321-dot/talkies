@@ -83,10 +83,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #flt{position:fixed;left:var(--menu);right:0;top:var(--heroH);height:64px;display:none;align-items:center;gap:12px;padding:6px 46px 0;z-index:5}
 .hasf #flt{display:flex}
 .hasf #rows{top:calc(var(--heroH) + 64px)}
-#flt .fc{background:#1d2230;border:2px solid #2f3647;border-radius:999px;padding:7px 18px;font-size:21px;color:#dfe3ea;white-space:nowrap}
+#flt .fc{background:#1d2230;border:2px solid #2f3647;border-radius:999px;padding:5px 14px;font-size:17px;color:#dfe3ea;white-space:nowrap}
 #flt .fc.on{border-color:#e6b422;color:#ffe9a8}
 #flt .fc.f{background:#ffd400;color:#111;border-color:#ffd400}
-#flt .fl{margin-left:auto;color:var(--mu);font-size:21px;white-space:nowrap}
+#flt .fl{margin-left:auto;color:var(--mu);font-size:18px;white-space:nowrap}
+#dd{position:fixed;z-index:30;display:grid;grid-auto-flow:column;gap:2px 10px;background:#141823;border:2px solid #343c50;border-radius:12px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+#dd[hidden]{display:none}
+#dd .ddi{padding:6px 16px;border-radius:8px;font-size:20px;white-space:nowrap;color:#dfe3ea}
+#dd .ddi.on{color:#ffe9a8}
+#dd .ddi.f{background:#ffd400;color:#111}
 #empty{position:fixed;left:calc(var(--menu) + 46px);top:calc(var(--heroH) + 40px);font-size:26px;color:var(--mu)}
 #toast{position:fixed;left:50%;bottom:50px;transform:translateX(-50%);background:#222838;color:#fff;padding:16px 30px;border-radius:14px;font-size:24px;z-index:99}
 </style>
@@ -108,11 +113,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   addEventListener('keydown',e=>{last=e.key+'/'+e.keyCode;show()},true);addEventListener('error',e=>{last+=' ERR '+(e.message||'')+' @'+(e.lineno||'');show()});addEventListener('resize',()=>{fit();show()});fit();show();setInterval(show,3000)})();
 </script>
 
-<script src="data.js?v=1796654528"></script>
-<script src="ids.js?v=1796654528"></script>
+<script src="data.js?v=1796654952"></script>
+<script src="ids.js?v=1796654952"></script>
 <script>
 // art.js (backdrops + taglines): fetch, not <script src>, because raw.githubusercontent.com serves text/plain with nosniff
-(async function(){const n="art.js?v=1796654528";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
+(async function(){const n="art.js?v=1796654952";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
   window.TV_ART=JSON.parse(t.slice(14,t.lastIndexOf(";")));window.__artSrc=u.startsWith("http")?"raw":"local";if(window.__artOk)__artOk();break}catch(e){}}})();
 </script>
 <script>
@@ -164,17 +169,26 @@ const YEAR=new Date().getFullYear();
 const BASE=()=>dedupeSer(RECS.filter(r=>avail(r)&&r.y>=1980&&(r.n||0)>=500&&P(r)>=50).sort(byP));
 function row(title,items,sub){items=items.filter(Boolean);return items.length?{title,sub,items}:null}
 const take=(L,n=40)=>L.slice(0,n).map(r=>fromRec(r));
+// rows in Tipy: highest star estimate first (tip % breaks ties)
+const EC=new Map();const eOf=r=>{let v=EC.get(r.id);if(v===undefined){v=estSt(r)??0;EC.set(r.id,v)}return v};
+const byE=(a,b)=>eOf(b)-eOf(a)||byP(a,b);
+const takeE=(L,n=40)=>take([...L].sort(byE),n);
+// Top: same order, but at most 2 titles from one series / one director among the first 40
+function takeTop(L,n=40){const out=[],cnt=new Map();for(const r of [...L].sort(byE)){const ks=[r.ser?'s:'+r.ser:null,...(r.d||[]).slice(0,1).map(x=>'d:'+x)].filter(Boolean);
+  if(ks.some(k=>(cnt.get(k)||0)>=2))continue;ks.forEach(k=>cnt.set(k,(cnt.get(k)||0)+1));out.push(r);if(out.length>=n)break}return out.map(r=>fromRec(r))}
+const SRT='seřazeno podle odhadu ★';
 
 const SECTIONS={
-  tipy(){const B=BASE(),F=B.filter(r=>r.type==='film'),S=B.filter(r=>r.type==='serial');
+  tipy(){const F=BASE().filter(r=>r.type==='film');
     const cnt={};F.forEach(r=>(r.g||[]).forEach(g=>{if(!NONFIC.includes(g))cnt[g]=(cnt[g]||0)+1}));
     const GEN=Object.entries(cnt).filter(x=>x[1]>=25).sort((a,b)=>b[1]-a[1]).slice(0,10).map(x=>x[0]);
-    return [row('⭐ Top pro tebe',take(F.filter(r=>r.y>=2000))),row('📺 Seriály pro tebe',take(S)),
-      row('😊 Něco lehkého',take(F.filter(r=>has(r,...LIGHT)&&!has(r,'Horor','Drama')))),row('😬 Napínavé',take(F.filter(r=>has(r,...TENSE)))),
-      row('⏱ Do 100 minut',take(F.filter(r=>r.len&&r.len<=100))),row('🆕 Posledních 5 let',take(F.filter(r=>r.y>=YEAR-5))),
-      row('💎 Skryté poklady',take(F.filter(r=>(r.n||0)<8000&&P(r)>=70))),
-      ...GEN.map(g=>row('🎞 '+g,take(F.filter(r=>(r.g||[]).includes(g))))),
-      row('📼 Klasika 1980–1999',take(F.filter(r=>r.y<2000)))]},
+    const Ff=F.filter(fOk);
+    return [row('⭐ Top pro tebe',takeTop(Ff.filter(r=>r.y>=2000||F_on())),SRT),
+      row('😊 Něco lehkého',takeE(Ff.filter(r=>has(r,...LIGHT)&&!has(r,'Horor','Drama'))),SRT),row('😬 Napínavé',takeE(Ff.filter(r=>has(r,...TENSE))),SRT),
+      row('⏱ Do 100 minut',takeE(Ff.filter(r=>r.len&&r.len<=100)),SRT),row('🆕 Posledních 5 let',takeE(Ff.filter(r=>r.y>=YEAR-5)),SRT),
+      row('💎 Skryté poklady',takeE(Ff.filter(r=>(r.n||0)<8000&&P(r)>=70)),SRT),
+      ...GEN.map(g=>row('🎞 '+g,takeE(Ff.filter(r=>(r.g||[]).includes(g))),SRT)),
+      row('📼 Klasika 1980–1999',takeE(Ff.filter(r=>r.y<2000)),SRT)]},
   vyber(){const pool=RECS.filter(r=>avail(r)&&r.type==='film'&&P(r)>=65&&(r.n||0)>=3000&&plotOf(r)).sort(byP).slice(0,150);
     const bl=shuffle(pool).slice(0,6).map(r=>fromRec(r,{kind:'blind'}));
     const bub=(EX.bubble||[]).filter(b=>avail(RID.get(b.id))).map(b=>fromId(b.id,{why:['🫧 Mimo bublinu: '+b.why.join(', ')]}));
@@ -227,22 +241,32 @@ const KG=[];{let r=0,c=0;KEYS.forEach((k,i)=>{const w=k.w||1;if(c+w>10){r++;c=0}
 const KROWS=Math.max(...KG.map(k=>k.r))+1;
 
 /* ---------- filters (Tipy, Seriály, Novinky, Režiséři, Herci) ---------- */
-const FSEC=new Set(['tipy','serialy','novinky','rezie','herci']);
+const FSEC=new Set(['tipy']);
 const GCNT={};RECS.forEach(r=>(r.g||[]).forEach(g=>{if(!NONFIC.includes(g))GCNT[g]=(GCNT[g]||0)+1}));
 const GL=['',...Object.entries(GCNT).filter(x=>x[1]>=40).sort((a,b)=>b[1]-a[1]).slice(0,16).map(x=>x[0])];
 const TYL=[['all','Filmy i seriály'],['film','Filmy'],['serial','Seriály']],YL=[0,2000,2010,2015,2021],LL=[0,100,120];
 const F=Object.assign({type:'all',g:'',from:0,len:0},store.get('tv2Filt',{}));
-const FCH=[{l:()=>TYL.find(x=>x[0]===F.type)[1],on:()=>F.type!=='all',nx:()=>{const i=TYL.findIndex(x=>x[0]===F.type);F.type=TYL[(i+1)%TYL.length][0]}},
-  {l:()=>'Žánr: '+(F.g||'vše')+' ▸',on:()=>!!F.g,nx:()=>{F.g=GL[(GL.indexOf(F.g)+1)%GL.length]}},
-  {l:()=>'Od roku: '+(F.from?F.from+'+':'vše')+' ▸',on:()=>!!F.from,nx:()=>{F.from=YL[(YL.indexOf(F.from)+1)%YL.length]}},
-  {l:()=>'Délka: '+(F.len===100?'do 100 min':F.len===120?'do 2 h':'vše')+' ▸',on:()=>!!F.len,nx:()=>{F.len=LL[(LL.indexOf(F.len)+1)%LL.length]}}];
-const fActive=()=>F.type!=='all'||F.g||F.from||F.len;
-function fOk(o){if(!fActive()||o.kind==='card')return true;if(!o.id)return !o.dim;const r=recOf(o.id);
-  if(F.type!=='all'&&(r.type||'film')!==F.type)return false;if(F.g&&!(r.g||[]).includes(F.g))return false;
-  if(F.from&&(r.y||o.y||0)<F.from)return false;if(F.len&&!(r.len&&r.len<=F.len))return false;return true}
-function fLabel(){const n=(MI.find(m=>m[0]===S.sec)||[])[2]||'';return [n,F.type!=='all'?TYL.find(x=>x[0]===F.type)[1]:'',F.g,F.from?F.from+'+':'',F.len===100?'do 100 min':F.len===120?'do 2 h':''].filter(Boolean).join(' · ')}
+F.type='all';
+const FCH=[{k:'g',l:()=>'Žánr: '+(F.g||'vše')+' ▾',on:()=>!!F.g,opts:()=>GL.map(g=>[g,g||'vše']),cols:2},
+  {k:'from',l:()=>'Od roku: '+(F.from?F.from+'+':'vše')+' ▾',on:()=>!!F.from,opts:()=>YL.map(y=>[y,y?y+'+':'vše'])},
+  {k:'len',l:()=>'Délka: '+(F.len===100?'do 100 min':F.len===120?'do 2 h':'vše')+' ▾',on:()=>!!F.len,opts:()=>LL.map(x=>[x,x===100?'do 100 min':x===120?'do 2 h':'vše'])}];
+const fActive=()=>F.g||F.from||F.len;const F_on=()=>!!F.from;
+function fOk(r){if(!fActive())return true;
+  if(F.g&&!(r.g||[]).includes(F.g))return false;
+  if(F.from&&(r.y||0)<F.from)return false;if(F.len&&!(r.len&&r.len<=F.len))return false;return true}
+function fLabel(){const n=(MI.find(m=>m[0]===S.sec)||[])[2]||'';return [n,F.g,F.from?F.from+'+':'',F.len===100?'do 100 min':F.len===120?'do 2 h':''].filter(Boolean).join(' · ')}
 function drawFlt(){const el=$('#flt');if(!FSEC.has(S.sec)){el.innerHTML='';return}
-  el.innerHTML=FCH.map((c,i)=>`<span class="fc${c.on()?' on':''}${S.zone==='flt'&&S.fi===i?' f':''}">${esc(c.l())}</span>`).join('')+`<span class="fl">${esc(fLabel())}</span>`}
+  el.innerHTML=FCH.map((c,i)=>`<span class="fc${c.on()?' on':''}${(S.zone==='flt'||S.zone==='dd')&&S.fi===i?' f':''}">${esc(c.l())}</span>`).join('')+`<span class="fl">${esc(fLabel())}</span>`;drawDd()}
+// dropdown under a filter chip: ↑/↓ (and ←/→ between columns) pick, OK applies, Back closes
+const DD={i:0};
+function openDd(){const c=FCH[S.fi],o=c.opts();DD.i=Math.max(0,o.findIndex(x=>x[0]===F[c.k]));S.zone='dd';drawFlt()}
+function drawDd(){let el=$('#dd');if(S.zone!=='dd'){if(el)el.hidden=true;return}
+  if(!el){el=document.createElement('div');el.id='dd';document.body.append(el)}const c=FCH[S.fi],o=c.opts(),cols=c.cols||1,per=Math.ceil(o.length/cols);
+  el.style.gridTemplateRows=`repeat(${per},auto)`;el.innerHTML=o.map((x,i)=>`<div class="ddi${i===DD.i?' f':''}${x[0]===F[c.k]?' on':''}">${esc(x[1])}</div>`).join('');
+  const ch=$('#flt').children[S.fi].getBoundingClientRect(),z=parseFloat(getComputedStyle(document.documentElement).zoom)||1;el.style.left=ch.left/z+'px';el.style.top=(ch.bottom/z+6)+'px';el.hidden=false}
+function ddMove(dir){const c=FCH[S.fi],n=c.opts().length,per=Math.ceil(n/(c.cols||1));
+  if(dir==='up'&&DD.i%per>0)DD.i--;else if(dir==='down'&&DD.i%per<per-1&&DD.i<n-1)DD.i++;else if(dir==='right'&&DD.i+per<n)DD.i+=per;else if(dir==='left'&&DD.i-per>=0)DD.i-=per;drawDd()}
+function ddOk(){const c=FCH[S.fi];F[c.k]=c.opts()[DD.i][0];store.set('tv2Filt',F);const k=S.sec;S.sec=null;openSec(k);S.zone='flt';drawFlt();markMenu()}
 /* ---------- menu ---------- */
 const MENU=[['tipy','🏠','Tipy'],['vyber','🎲','Vyber za mě'],['novinky','🆕','Novinky'],['serialy','📺','Seriály'],['rezie','🎬','Režiséři'],['herci','🎭','Herci'],['hledat','🔍','Hledat'],['profil','👤','Profil'],
   null,['rady','🔔','Nové řady',1],['zopakuj','🔁','Zopakuj si',1],['rok','🎁','Rok '+((EX.year||{}).y||YEAR),1],['bond','🍸','Bondovky',1],['trefa','📈','Trefování',1]];
@@ -259,7 +283,7 @@ function markMenu(){menuEl.classList.toggle('open',S.zone==='menu');const k=MI[S
 /* ---------- rows (virtualised) ---------- */
 const rc=$('#rc'),ROWH=420,STEP=224,VIS=7;const live=new Map();// ri -> row element
 function openSec(k,keepPlace){if(S.sec&&S.rows.length)mem[S.sec]={ri:S.ri,col:S.col};S.sec=k;S.mi=Math.max(0,MI.findIndex(m=>m[0]===k));
-  S.rows=(SECTIONS[k]||(()=>[]))().filter(Boolean);if(FSEC.has(k))S.rows=S.rows.map(R=>Object.assign({},R,{items:R.items.filter(fOk)})).filter(R=>R.items.length);
+  S.rows=(SECTIONS[k]||(()=>[]))().filter(Boolean);
   document.documentElement.classList.toggle('hasf',FSEC.has(k));const m=keepPlace&&mem[k];S.ri=m?Math.min(m.ri,Math.max(0,S.rows.length-1)):0;S.col=m?m.col:{};
   live.forEach(e=>e.remove());live.clear();document.documentElement.classList.toggle('search',k==='hledat');document.documentElement.classList.toggle('res',false);
   const em=$('#empty');em.hidden=!!S.rows.length||k==='hledat';em.textContent=k==='hledat'?'':FSEC.has(k)&&fActive()?'Filtru nic neodpovídá – ↑ a změň ho.':'Tady teď nic není.';drawFlt();
@@ -331,6 +355,7 @@ function move(dir){
   if(S.zone==='menu'){
     if(dir==='up'&&S.mi>0){S.mi--;markMenu()}else if(dir==='down'&&S.mi<MI.length-1){S.mi++;markMenu()}
     else if(dir==='right')enterMenu();return}
+  if(S.zone==='dd'){ddMove(dir);return}
   if(S.zone==='flt'){if(dir==='left'){if(S.fi>0){S.fi--;drawFlt()}else{S.mi=MI.findIndex(m=>m[0]===S.sec);setZone('menu')}}
     else if(dir==='right'){if(S.fi<FCH.length-1){S.fi++;drawFlt()}}else if(dir==='down'&&S.rows.length)setZone('rows');return}
   if(S.zone==='kb'){const k=keyAt(S.kr,S.kc);
@@ -350,12 +375,14 @@ function enterMenu(){const k=MI[S.mi][0];if(k!==S.sec)openSec(k,true);
   if(k==='hledat'&&!S.rows.length){setZone('kb')}else setZone(S.rows.length?'rows':FSEC.has(k)?'flt':'menu')}
 function ok(){if(S.zone==='menu'){enterMenu();return}
   if(S.zone==='kb'){press(keyAt(S.kr,S.kc));return}
-  if(S.zone==='flt'){FCH[S.fi].nx();store.set('tv2Filt',F);const k=S.sec;S.sec=null;openSec(k);S.zone='flt';drawFlt();markMenu();return}
+  if(S.zone==='dd'){ddOk();return}
+  if(S.zone==='flt'){openDd();return}
   const o=curItem();if(!o||o.kind==='card'||!o.id)return;
   if(o.kind==='blind'&&!o.open){o.open=true;const e=live.get(S.ri);if(e){const j=S.col[S.ri]||0,t=e._t.get(j);if(t){t.remove();e._t.delete(j)}}drawRow(S.ri);hLast=null;hero();return}
   tvPlay(o.id)}
 window.tvBack=function(){if(S.zone==='menu')return false;
   if(S.zone==='rows'&&S.sec==='hledat'){setZone('kb');return true}
+  if(S.zone==='dd'){S.zone='flt';drawFlt();return true}
   if(S.zone==='flt'){S.mi=MI.findIndex(m=>m[0]===S.sec);setZone('menu');return true}
   S.mi=MI.findIndex(m=>m[0]===S.sec);setZone('menu');return true};
 window.tvHold=function(){const o=S.zone==='rows'&&curItem();if(o&&o.id&&!(o.kind==='blind'&&!o.open))tvTrailer(o.id)};
@@ -379,7 +406,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- start ---------- */
 window.__artOk=()=>{hLast=null;hero()};
 restore();
-addEventListener('load',()=>setTimeout(async()=>{const v='1796654528';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
+addEventListener('load',()=>setTimeout(async()=>{const v='1796654952';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
   for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const PL=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';for(')));window.TV_PLOTS=PL;for(const x of RECS){const p=PL[x.id];if(p)x.plot=p}hLast=null;hero();break}catch(e){}}},400));
 })();
 </script>
