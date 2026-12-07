@@ -351,6 +351,7 @@ html.tv{--tvcol:262px;--tvgap:46px;--tvbar:31vh}
 .tv .tvpet .tvt .pw{height:var(--tvph);width:auto}
 .tv .tvbar{grid-template-columns:27% minmax(0,1fr) 23%}
 .tv .pgrid{grid-template-columns:1fr!important}
+.tv .tvt.nost .pw{opacity:.4}.tv .tvt.nost:focus .pw{opacity:.75}.tv .tvt .nsl{font-size:17px;color:#e0a040;margin-top:-2px}.tv .tvbar .nsb{font-size:18px;color:#e0a040;margin-bottom:6px}
 html.tv{--tvbar:25.5vh}
 .tv .tvbar{padding:14px 44px;gap:30px}
 .tv .tvbar h3{font-size:30px}
@@ -1009,10 +1010,10 @@ function tvPlay(id){const v=(window.TV_IDS||{})[id];if(!v){toast('Tenhle titul v
 function tvTrailer(o){const r=recOf(o);const u='https://www.youtube.com/results?search_query='+encodeURIComponent((r.ot||r.t||o.t)+' '+(r.y||o.y||'')+' trailer');
   if(window.TV&&TV.open)TV.open(u);else window.open(u,'_blank','noopener')}
 function tvPct(r,o){return RID.has(r.id)&&r.mine==null&&r.pct!=null?P(r):(o&&o.pct!=null?o.pct:null)}
-function tvTile(o,badge){if(!TVO.has(o.id))TVO.set(o.id,o);const r=recOf(o);const d=document.createElement('div');d.className='tvt';d.tabIndex=0;d.dataset.id=o.id;
+function tvTile(o,badge){if(!TVO.has(o.id))TVO.set(o.id,o);const r=recOf(o);const d=document.createElement('div');const ns=window.TV_IDS&&!TV_IDS[o.id];d.className='tvt'+(ns?' nost':'');d.tabIndex=0;d.dataset.id=o.id;
   const pc=tvPct(r,o),cs=r.r??o.r,my=r.s??(r.mine!=null?r.mine:null);
   d.innerHTML=`<div class="pw"><span class="nop">${esc(r.t||o.t)}</span><img data-src="${esc(big((o.p&&!String(o.p).startsWith('data:')?o.p:'')||r.p))}" alt="" onerror="this.style.visibility='hidden'"></div><div class="tt">${esc(r.t||o.t)}</div>
-    <div class="tm">${pc!=null?`<span class="tp" style="background:${col(pc)}">${pc} %</span>`:my!=null?`<span class="my">${my}★</span>`:''}<span>${esc(r.y||o.y||'')}</span>${cs!=null?`<span class="cs" title="ČSFD">${Math.floor(cs)} %</span>`:''}</div>`;
+    <div class="tm">${pc!=null?`<span class="tp" style="background:${col(pc)}">${pc} %</span>`:my!=null?`<span class="my">${my}★</span>`:''}<span>${esc(r.y||o.y||'')}</span>${cs!=null?`<span class="cs" title="ČSFD">${Math.floor(cs)} %</span>`:''}</div>${ns?'<div class="nsl">není ve Stremiu</div>':''}`;
   const an=badge&&(String(badge).match(/(\d+ (?:rok|roky|let))/)||[])[1];if(an)d.insertAdjacentHTML('afterbegin',`<span class="ann">${an}</span>`);
   d.onclick=()=>tvPlay(o.id);const im=d.querySelector('img');if(tvIO)tvIO.observe(im);else im.src=im.dataset.src;return d}
 const tvIO=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const im=e.target;tvIO.unobserve(im);im.src=im.dataset.src}}),{rootMargin:'600px 600px'}):null;
@@ -1022,7 +1023,7 @@ function tvInfo(id){const r=recOf({id});if(!r||!r.t){tvBar.hidden=true;return}
   const pc=tvPct(r),c=(r.c||[]).slice(0,3).join(' / '),u=r.prev?unseenPrev(r):[];
   tvBar.innerHTML=`<div><h3>${esc(r.t)}</h3><div class="m">${[r.y,c,r.len?r.len+' min':''].filter(Boolean).map(esc).join(' · ')}${(r.g||[]).length?' · '+esc(r.g.slice(0,3).join(', ')):''}</div>
     <div class="sc">${pc!=null?`<b style="background:${col(pc)}">Tip ${pc} %</b>`:r.s!=null?`<span style="color:var(--warn)">tvoje ${stars(r.s)}</span>`:''}${r.r!=null?`<b style="background:${csfdCol(r.r)}">ČSFD ${Math.floor(r.r)} %</b>`:''}</div>
-    <div class="pp">${(r.d||[]).length?'<span>Režie</span> '+esc(r.d.join(', ')):''}${(r.a||[]).length?'<br><span>Hrají</span> '+esc(r.a.slice(0,3).join(', ')):''}</div>
+    ${window.TV_IDS&&!TV_IDS[id]?'<div class="nsb">⚠ Není ve Stremiu – nepůjde přehrát</div>':''}<div class="pp">${(r.d||[]).length?'<span>Režie</span> '+esc(r.d.join(', ')):''}${(r.a||[]).length?'<br><span>Hrají</span> '+esc(r.a.slice(0,3).join(', ')):''}</div>
     ${u.length?`<div class="seqn">Nejdřív: ${u.map(p=>esc(p[0])+' ('+p[1]+')').join(', ')}</div>`:''}</div>
     <div class="pl">${esc(r.plot||'')}</div><div class="tvwhy">${(()=>{const w=tvWhy(r);return w.length?'<h4>Proč se ti bude líbit</h4>'+w.map(x=>`<div>${esc(x)}</div>`).join(''):''})()}</div>`;
   tvBar.hidden=false;const pl=tvBar.querySelector('.pl');clearInterval(tvBar._s);
@@ -1031,20 +1032,22 @@ if(TVM){
   HEAD.vyber=['Vyber za mě','slepý tip, nebo film mimo tvoji bublinu'];
   {const i=TABS.findIndex(t=>t[0]==='dvou');if(i>=0)TABS.splice(i,1);if(st.tab==='dvou')st.tab='tipy'}
   document.body.append(tvBar);delete document.documentElement.dataset.theme;
+  if(!window.TV_IDS){const sc=document.createElement('script');sc.src='ids.js';sc.onload=()=>{if(window.TV_IDS){const a=document.activeElement,id=a&&a.dataset&&a.dataset.id;render();const el=id&&document.querySelector(`main .tvt[data-id="${id}"]`);if(el)focusEl(el)}};document.head.append(sc)}
   // filter row + search under the tabs
-  const TF={len:false,g:0,from:0};const YF=[[0,'Od roku: vše'],[2000,'2000+'],[2015,'2015+'],[2021,'2021+']];
+  const TF={len:false,len100:false,mood:0,g:0,from:0};const LIGHT=['Komedie','Animovaný','Rodinný','Romantický','Dobrodružný'],TENSE=['Thriller','Krimi','Horor','Mysteriózní','Akční'];const YF=[[0,'Od roku: vše'],[2000,'2000+'],[2015,'2015+'],[2021,'2021+']];
   const GEN=count('g').filter(x=>x[1]>=40&&!NONFIC.includes(x[0])).slice(0,14).map(x=>x[0]);
   const tvf=document.createElement('div');tvf.className='tvf';tvf.id='tvf';$('.top .gut').append(tvf);tvf.append($('#q'));
   $('#q').placeholder='Hledat… (2 písmena stačí)';
   function renderTvf(){const q=$('#q');[...tvf.children].forEach(x=>{if(x!==q)x.remove()});
     if(st.tab==='tipy'){const mk=(l,on,fn)=>{const b=document.createElement('button');b.textContent=l;b.className=on?'on':'';b.onclick=()=>{fn();st.limit=60;render()};tvf.insertBefore(b,q)};
       [['film','Filmy'],['serial','Seriály'],['all','Vše']].forEach(([k,l])=>mk(l,st.type===k,()=>st.type=k));
-      mk('Do 2 h',TF.len,()=>TF.len=!TF.len);
+      mk('Do 2 h',TF.len,()=>{TF.len=!TF.len;if(TF.len)TF.len100=false});mk('Do 100 min',TF.len100,()=>{TF.len100=!TF.len100;if(TF.len100)TF.len=false});
+      mk('😊 Něco lehkého',TF.mood===1,()=>TF.mood=TF.mood===1?0:1);mk('😬 Napínavé',TF.mood===2,()=>TF.mood=TF.mood===2?0:2);
       mk(TF.g?'Žánr: '+GEN[TF.g-1]:'Žánr: vše',!!TF.g,()=>{TF.g=(TF.g+1)%(GEN.length+1);st.genres.clear();if(TF.g)st.genres.set(GEN[TF.g-1],1)});
       const yi=YF.findIndex(x=>x[0]===TF.from);mk(YF[yi][1],!!TF.from,()=>{TF.from=YF[(yi+1)%YF.length][0];st.periods.clear();if(!TF.from)PERIODS.forEach(([a,b])=>st.periods.add(a+'-'+b))})}
     const sp=document.createElement('span');sp.className='sp';tvf.insertBefore(sp,q)}
   PERIODS.forEach(([a,b])=>st.periods.add(a+'-'+b));
-  const _tl=tipsList;tipsList=function(){return _tl().filter(r=>(!TF.len||(r.len&&r.len<=120))&&(!TF.from||r.y>=TF.from))};
+  const _tl=tipsList;tipsList=function(){return _tl().filter(r=>{const g=r.g||[];return (!TF.len||(r.len&&r.len<=120))&&(!TF.len100||(r.len&&r.len<=100))&&(!TF.from||r.y>=TF.from)&&(TF.mood!==1||(g.some(x=>LIGHT.includes(x))&&!g.includes('Horor')&&!g.includes('Drama')))&&(TF.mood!==2||g.some(x=>TENSE.includes(x)))})};
   let TVL=[],TVN=0;
   showList=function(list,emptyMsg){TVL=list;TVN=0;$('#grid').innerHTML='';tvMore();$('#foot').innerHTML=list.length?'':`<div class="empty">${emptyMsg}</div>`};
   function tvMore(){const g=$('#grid');const add=TVL.slice(TVN,TVN+60);add.forEach(r=>g.append(card(r)));TVN+=add.length}
@@ -1084,7 +1087,7 @@ if(TVM){
   function ensureVis(el){const r=el.getBoundingClientRect();const top=$('.top').getBoundingClientRect().bottom+14;const bot=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-14;
     if(!el.closest('.top')){if(r.top<top)scrollBy(0,r.top-top);else if(r.bottom>bot)scrollBy(0,Math.min(r.bottom-bot,r.top-top))}
     const s=el.closest('.strip,#tabs');if(s){const sr=s.getBoundingClientRect(),q=el.getBoundingClientRect();if(q.left<sr.left+8)s.scrollLeft-=sr.left-q.left+30;else if(q.right>sr.right-8)s.scrollLeft+=q.right-sr.right+30}}
-  function focusEl(el){if(!el)return;el.focus({preventScroll:true});if(el.classList.contains('tvt'))tvInfo(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
+  function focusEl(el){if(!el)return;el.focus({preventScroll:true});tvSave(el);if(el.classList.contains('tvt'))tvInfo(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
     if(el.closest('#grid')){const g=$('#grid').children;let i=0;for(;i<g.length&&g[i]!==el;i++);if(i>=g.length-16&&TVN<TVL.length)tvMore()}}
   function move(dir){const cur=document.activeElement;const L=navEls(cur,dir);
     if(!cur||cur===document.body||!L.includes(cur)){focusEl($('#tabs .tab.on')||L[0]);return}
@@ -1092,6 +1095,8 @@ if(TVM){
     if(dir==='down'&&cur.id==='q'&&!sugBox.hidden){focusEl(sugBox.querySelector('.tvt'));return}
     if(dir==='up'&&cur.closest('#sug')){focusEl($('#q'));return}
     if(dir==='up'&&cur.closest('#tvf')){focusEl($('#tabs .tab.on'));return}
+    if(dir==='right'&&cur.closest('#tabs')&&!cur.nextElementSibling){focusEl($('#q'));return}
+    if(dir==='left'&&cur.id==='q'&&!cur.selectionStart){const t=$('#tabs .tab:last-child');if(t){focusEl(t);return}}
     const a=cur.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;let best=null,bs=1e9;
     for(const e of L){if(e===cur)continue;const b=e.getBoundingClientRect(),bx=b.left+b.width/2,by=b.top+b.height/2;let p,s;
       if(dir==='right'){p=b.left-a.right+1;s=Math.abs(by-ay);if(bx<=ax+2||Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)<Math.min(a.height,b.height)*.3)continue}
@@ -1103,6 +1108,15 @@ if(TVM){
     if(best&&dir==='up'&&best.classList.contains('chip')&&best.parentElement!==cur.parentElement){const on=best.parentElement.querySelector('.chip.on');if(on)best=on}
     if(best){focusEl(best);return}
     if(dir==='down')scrollBy(0,innerHeight*.35);else if(dir==='up'){if(scrollY>10)scrollBy(0,-innerHeight*.35);else focusEl($('#tabs .tab.on'))}}
+  function tvSave(el){try{localStorage.setItem('tvPlace',JSON.stringify({tab:st.tab,type:st.type,TF,id:el&&el.classList.contains('tvt')?+el.dataset.id:null}))}catch(e){}}
+  function tvRestore(first){let S;try{S=JSON.parse(localStorage.getItem('tvPlace')||'null')}catch(e){}if(!S)return false;
+    if(first){if(S.TF)Object.assign(TF,S.TF);if(S.type)st.type=S.type;st.genres.clear();if(TF.g&&GEN[TF.g-1])st.genres.set(GEN[TF.g-1],1);if(TF.from)st.periods.clear();
+      if(TABS.some(t=>t[0]===S.tab)&&S.tab!==st.tab)_go(S.tab);else render()}
+    if(S.id==null)return false;const sel=`main .tvt[data-id="${S.id}"]`;let el=document.querySelector(sel);
+    for(let i=0;!el&&i<40&&TVN<TVL.length;i++){tvMore();el=document.querySelector(sel)}
+    if(el){focusEl(el);return true}return false}
+  window.tvRestore=tvRestore;
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>tvRestore(false),60)});addEventListener('focus',()=>setTimeout(()=>{const a=document.activeElement;if(!a||a===document.body)tvRestore(false)},60));
   window.tvBack=function(){
     if(!$('#drawer').hidden){openF(false);return true}
     if(!sugBox.hidden||$('#q').value){$('#q').value='';sugBox.hidden=true;if(st.q){st.q='';render()}focusEl($('#q'));return true}
@@ -1121,7 +1135,7 @@ if(TVM){
   // held OK: the projector app catches it and calls this (a short press arrives as a plain Enter = play)
   window.tvHold=function(){const el=document.activeElement;if(el&&el.classList.contains('tvt'))tvTrailer({id:+el.dataset.id})};
   document.addEventListener('focusin',e=>{const el=e.target;if(el.classList&&el.classList.contains('tvt'))tvInfo(+el.dataset.id)});
-  addEventListener('load',()=>setTimeout(()=>{const t=$('#tabs .tab.on');if(t&&(document.activeElement===document.body))t.focus({preventScroll:true})},50));
+  addEventListener('load',()=>setTimeout(()=>{if(tvRestore(true))return;const t=$('#tabs .tab.on');if(t&&(document.activeElement===document.body))t.focus({preventScroll:true})},50));
 }
 renderTabs();buildFilters();render();renderFresh();
 </script>
