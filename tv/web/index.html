@@ -351,6 +351,9 @@ html.tv{--tvcol:262px;--tvgap:46px;--tvbar:31vh}
 .tv .tvpet .tvt .pw{height:var(--tvph);width:auto}
 .tv .tvbar{grid-template-columns:27% minmax(0,1fr) 23%}
 .tv .pgrid{grid-template-columns:1fr!important}
+.tv .pgrid .panel{padding:18px 22px}
+.tv .pgrid .strip{display:grid;grid-auto-flow:row;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-columns:auto;overflow:visible;gap:30px var(--tvgap);padding:12px 10px 6px}
+.tv .pgrid .tvt .pw{transition:none}
 .tv .tvbar .sc b.tpb,.tv .tvbar .sc .tpb{font:700 21px/1 var(--display);padding:5px 10px;border-radius:8px;color:#fff}.tv .tpp{font-size:16px;color:#8a92a2}.tv .tvt .tp{color:#fff}
 .tv .tvt.nost .pw{opacity:.4}.tv .tvt.nost:focus .pw{opacity:.75}.tv .tvt .nsl{font-size:17px;color:#e0a040;margin-top:-2px}.tv .tvbar .nsb{font-size:18px;color:#e0a040;margin-bottom:6px}
 html.tv{--tvbar:25.5vh}
@@ -418,7 +421,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796639678"></script>
+<script src="data.js?v=1796640925"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -1041,7 +1044,7 @@ function tvTile(o,badge){if(!TVO.has(o.id))TVO.set(o.id,o);const r=recOf(o);cons
 const tvIO=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const im=e.target;tvIO.unobserve(im);im.src=im.dataset.src}}),{rootMargin:'600px 600px'}):null;
 function tvWhy(r){if(r.why)return r.why;return (r.pro||[]).map(t=>t.replace(/\s*\([^()]*\)/g,'').replace(/ – v podobných filmech.*$/,'').replace(/^(.*?) hodnotíš průměrně [\d,]+★.*$/,'$1 máš rád').replace(/\s*[\d,]+× /g,' ').replace(/ – \d+ dílů jsi hodno\w*.*$/,'').replace(/ jsi hodnotil [\d,]+★.*$/,' máš rád').trim()).filter(w=>w&&!/\d+ ?%/.test(w)).slice(0,3)}
 const tvBar=document.createElement('div');tvBar.className='tvbar';tvBar.hidden=true;
-function tvInfo(id){const r=recOf({id});if(!r||!r.t){tvBar.hidden=true;return}
+function tvInfo(id){if(id===tvBar._id&&!tvBar.hidden)return;tvBar._id=id;const r=recOf({id});if(!r||!r.t){tvBar.hidden=true;return}
   const pc=tvPct(r),c=(r.c||[]).slice(0,3).join(' / '),u=r.prev?unseenPrev(r):[];
   tvBar.innerHTML=`<div><h3>${esc(r.t)}</h3><div class="m">${[r.y,c,r.len?r.len+' min':''].filter(Boolean).map(esc).join(' · ')}${(r.g||[]).length?' · '+esc(r.g.slice(0,3).join(', ')):''}</div>
     <div class="sc">${pc!=null?stBadge(estSt(RID.has(r.id)&&r.st!=null?r:{pct:pc}),'tpb')+`<span class="tpp">tip ${pc} %</span>`:r.s!=null?`<span style="color:var(--warn)">tvoje ${stars(r.s)}</span>`:''}${r.r!=null?`<b style="background:${csfdCol(r.r)}">ČSFD ${Math.floor(r.r)} %</b>`:''}</div>
@@ -1107,7 +1110,7 @@ if(TVM){
   const navEls=(cur,dir)=>{let L=[...document.querySelectorAll(NAV)].filter(vis);if(!sugBox.hidden)L=L.filter(e=>e.closest('.top'));
     if(cur&&!cur.closest('#tvf')&&!(dir==='right'&&cur.closest('#tabs')))L=L.filter(e=>e.id!=='q'||e===cur);return L};
   function ensureVis(el){const r=el.getBoundingClientRect();const top=$('.top').getBoundingClientRect().bottom+14;const bot=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-14;
-    if(!el.closest('.top')){if(r.top<top)scrollBy(0,r.top-top);else if(r.bottom>bot)scrollBy(0,Math.min(r.bottom-bot,r.top-top))}
+    if(!el.closest('.top')){const pad=el.classList.contains('tvt')?24:10;if(r.top-pad<top||r.bottom+pad>bot){const want=top+Math.max(0,(bot-top-r.height)/2);scrollBy(0,r.top-want)}}
     const s=el.closest('.strip,#tabs');if(s){const sr=s.getBoundingClientRect(),q=el.getBoundingClientRect();if(q.left<sr.left+8)s.scrollLeft-=sr.left-q.left+30;else if(q.right>sr.right-8)s.scrollLeft+=q.right-sr.right+30}}
   function focusEl(el){if(!el)return;el.focus({preventScroll:true});tvSave(el);if(el.classList.contains('tvt'))tvInfo(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
     if(el.closest('#grid')){const g=$('#grid').children;let i=0;for(;i<g.length&&g[i]!==el;i++);if(i>=g.length-16&&TVN<TVL.length)tvMore()}}
@@ -1139,9 +1142,11 @@ if(TVM){
     if(el){focusEl(el);return true}return false}
   window.tvRestore=tvRestore;
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>tvRestore(false),60)});addEventListener('focus',()=>setTimeout(()=>{const a=document.activeElement;if(!a||a===document.body)tvRestore(false)},60));
+  $('#q').addEventListener('focus',()=>{if(!window.__qFrom)window.__qFrom=st.tab});
   window.tvBack=function(){
     if(!$('#drawer').hidden){openF(false);return true}
-    if(!sugBox.hidden||$('#q').value){$('#q').value='';sugBox.hidden=true;if(st.q){st.q='';render()}focusEl($('#q'));return true}
+    if(document.activeElement===$('#q')||!sugBox.hidden||$('#q').value){$('#q').value='';$('#q').blur();sugBox.hidden=true;const back=window.__qFrom||st.tab;window.__qFrom=null;
+      if(st.q||back!==st.tab){st.q='';if(back!==st.tab)_go(back);else render()}focusEl($('#tabs .tab.on'));return true}
     const t=$('#tabs .tab.on');if(document.activeElement!==t){window.scrollTo({top:0});focusEl(t);return true}
     return false};
   document.addEventListener('keydown',e=>{const k=e.key,el=document.activeElement;
