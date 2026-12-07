@@ -687,7 +687,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..5c8a088 100644
+index a7425a2..5753e37 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -892,7 +892,7 @@ index a7425a2..5c8a088 100644
      }
  
      private void onMinute() {
-@@ -443,11 +423,11 @@ public class HomeActivity extends Activity {
+@@ -443,14 +423,14 @@ public class HomeActivity extends Activity {
          boolean nowDay = isDayNow();
          if (nowDay != day) { day = nowDay; applyTheme(); }
          // New picks on the hour, but never while you're looking through them.
@@ -905,7 +905,11 @@ index a7425a2..5c8a088 100644
 +    private static final String[] APPEARANCE = {"Automaticky", "Světlý", "Tmavý"};
  
      private boolean isDayNow() {
-         int mode = prefs.getInt("appearance", 0);
+-        int mode = prefs.getInt("appearance", 0);
++        int mode = prefs.getInt("appearance", 2);
+         return mode == 1 || (mode == 0 && weather.isDay());
+     }
+ 
 @@ -480,11 +460,28 @@ public class HomeActivity extends Activity {
          List<String> dockPkgs = new ArrayList<>();
          String savedDock = prefs.getString("order_dock", null);
@@ -1845,7 +1849,7 @@ index a7425a2..5c8a088 100644
          for (Updates.Item it : list) {
              String label = it.title.isEmpty() ? it.text : it.title;
              addRow(label, it.title.isEmpty() ? null : shorten(it.text, 34), () -> {
-@@ -2066,28 +2130,26 @@ public class HomeActivity extends Activity {
+@@ -2066,29 +2130,27 @@ public class HomeActivity extends Activity {
  
      // Ported from tv-vibehack's launcher (pr/control-center, MIT); see THIRD_PARTY_NOTICES.md.
      private void openControlCenter() {
@@ -1878,10 +1882,12 @@ index a7425a2..5c8a088 100644
                  .setClassName("com.android.systemui", "com.android.systemui.Somnambulator")), false);
          final View[] look = new View[1];
 -        look[0] = addRow("Appearance", APPEARANCE[prefs.getInt("appearance", 0)], () -> {
-+        look[0] = addRow("Vzhled", APPEARANCE[prefs.getInt("appearance", 0)], () -> {
-             int mode = (prefs.getInt("appearance", 0) + 1) % APPEARANCE.length;
+-            int mode = (prefs.getInt("appearance", 0) + 1) % APPEARANCE.length;
++        look[0] = addRow("Vzhled", APPEARANCE[prefs.getInt("appearance", 2)], () -> {
++            int mode = (prefs.getInt("appearance", 2) + 1) % APPEARANCE.length;
              prefs.edit().putInt("appearance", mode).apply();
              setStatus(look[0], APPEARANCE[mode]);
+             day = isDayNow();
 @@ -2100,55 +2162,54 @@ public class HomeActivity extends Activity {
              focusMenu(menuIdx);
          }, true);
@@ -4579,406 +4585,268 @@ index 0000000..efa4dff
 +        </activity>
 +    </application>
 +</manifest>
+diff --git a/tip/src/main/assets/tv.js b/tip/src/main/assets/tv.js
+new file mode 100644
+index 0000000..13dfb33
+--- /dev/null
++++ b/tip/src/main/assets/tv.js
+@@ -0,0 +1,124 @@
++// Filmový tip on the projector: remote-control navigation, Stremio playback, and the web-only features hidden.
++(function () {
++  if (window.__tv) return; window.__tv = 1;
++  var IDS = window.TV_IDS || {};   // ČSFD id -> "m:tt123" / "s:tt123" (ids.js)
++  var css = document.createElement('style');
++  css.textContent = [
++    ':focus{outline:3px solid #ffc850!important;outline-offset:2px;border-radius:8px}',
++    '.card:focus-within{box-shadow:0 0 0 3px #ffc850}',
++    '.act.up,.act.down,.act.seen,#syncst,#recalc,#fbexp,#localonly,#localonly+*{display:none!important}',
++    '.tvplay{background:#d6333a!important;color:#fff!important;border:0;border-radius:999px;padding:6px 14px;font-weight:600;cursor:pointer}',
++    '.tvplay.none{background:#2a303c!important;color:#8e96a6!important}',
++    'html{scroll-behavior:auto}'
++  ].join('\n');
++  document.head.appendChild(css);
++
++  // "Vyber za mě": only the blind tip and "outside the bubble" (no Claude, no tournament).
++  function fixPicker() {
++    try { if (PK.mode === 'ask' || PK.mode === 'turnaj') { PK.mode = 'slepy'; if (st.tab === 'vyber') render(); } } catch (e) {}
++    document.querySelectorAll('button,.chip,a').forEach(function (b) {
++      var t = b.textContent || '';
++      if (t.indexOf('Zeptej se Clauda') >= 0 || /Turnaj/.test(t) && !b.closest('.card')) b.style.display = 'none';
++    });
++
++    var sub = document.getElementById('sub');
++    if (sub && sub.textContent.indexOf('zeptej se Clauda') >= 0) sub.firstChild.textContent = 'slepý tip, nebo něco mimo tvou bublinu';
++  }
++  function csfdId(href) { var m = /csfd\.cz\/film\/(\d+)/.exec(href || ''); return m ? m[1] : null; }
++  function play(id) {
++    var v = IDS[id];
++    if (!v) { TV.toast('Tenhle titul ve Stremiu nenajdu'); return; }
++    TV.play(v[0] === 's' ? 'series' : 'movie', v.slice(2));
++  }
++  // Each card: a "▶ Stremio" button first in its actions.
++  function addPlay(card) {
++    if (card.__tv) return; card.__tv = 1;
++    var a = card.querySelector('a[href*="csfd.cz/film/"]'); var id = a && csfdId(a.href);
++    if (!id) return;
++    var box = card.querySelector('.actions') || card.querySelector('.links') || card.querySelector('.body') || card;
++    var b = document.createElement('button');
++    b.className = 'act tvplay' + (IDS[id] ? '' : ' none');
++    b.textContent = IDS[id] ? '▶ Přehrát ve Stremiu' : 'Ve Stremiu nenalezeno';
++    b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); play(id); };
++    box.insertBefore(b, box.firstChild);
++  }
++  function scan() { fixPicker(); document.querySelectorAll('article.card').forEach(addPlay); }
++
++  // Links: a ČSFD film plays in Stremio; other links (trailers) open outside; never navigate the page away.
++  document.addEventListener('click', function (e) {
++    var a = e.target.closest && e.target.closest('a[href]');
++    if (!a) return;
++    var href = a.getAttribute('href') || '';
++    if (href.charAt(0) === '#' || href === '' || href.indexOf('javascript:') === 0) return;
++    e.preventDefault(); e.stopPropagation();
++    var id = csfdId(a.href);
++    if (id) play(id); else TV.open(a.href);
++  }, true);
++
++  // Spatial navigation with the remote's arrows.
++  function visible(el) {
++    if (el.disabled || el.closest('[hidden]')) return false;
++    var r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false;
++    var s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none';
++  }
++  function focusables() {
++    var drawer = document.getElementById('drawer');
++    var scope = drawer && !drawer.hidden ? drawer : document;
++    return Array.prototype.filter.call(scope.querySelectorAll(
++      'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])'), visible);
++  }
++  function move(dx, dy) {
++    var a = document.activeElement, list = focusables();
++    if (!a || a === document.body || list.indexOf(a) < 0) { if (list[0]) go(list[0]); return true; }
++    var c = a.getBoundingClientRect(), best = null, bs = Infinity;
++    list.forEach(function (el) {
++      if (el === a || a.contains(el) || el.contains(a)) return;
++      var r = el.getBoundingClientRect(), main, cross;
++      if (dx) {
++        main = dx > 0 ? r.left - c.right : c.left - r.right;
++        if (main < -c.width / 2) return;
++        cross = Math.max(0, Math.max(r.top, c.top) - Math.min(r.bottom, c.bottom));
++      } else {
++        main = dy > 0 ? r.top - c.bottom : c.top - r.bottom;
++        if (main < -c.height / 2) return;
++        cross = Math.max(0, Math.max(r.left, c.left) - Math.min(r.right, c.right));
++      }
++      var score = Math.max(main, 0) + cross * 4 + (cross > 0 ? 200 : 0);
++      if (score < bs) { bs = score; best = el; }
++    });
++    if (best) { go(best); return true; }
++    if (dy) { window.scrollBy(0, dy * window.innerHeight * 0.6); return true; }
++    return false;
++  }
++  function go(el) {
++    el.focus({ preventScroll: true });
++    var r = el.getBoundingClientRect(), top = 90;
++    if (r.top < top || r.bottom > window.innerHeight - 20) {
++      var card = el.closest('.card') || el;
++      card.scrollIntoView({ block: card.offsetHeight < window.innerHeight * 0.8 ? 'center' : 'start' });
++    }
++  }
++  document.addEventListener('keydown', function (e) {
++    var d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
++    if (!d) return;
++    var a = document.activeElement;
++    if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' && /text|search/.test(a.type)) && d[0] && a.value) return;
++    if (a && a.tagName === 'INPUT' && a.type === 'range' && d[0]) return;   // sliders: left/right change the value
++    if (move(d[0], d[1])) { e.preventDefault(); e.stopPropagation(); }
++  }, true);
++
++  // Back: close the filter drawer, an open plot or the series filter first; else leave the app.
++  window.tvBack = function () {
++    var dr = document.getElementById('drawer');
++    if (dr && !dr.hidden) { try { openF(false); } catch (e) { dr.hidden = true; } return true; }
++    try { if (st.ser) { st.ser = null; render(); return true; } } catch (e) {}
++    if (window.scrollY > 300) { window.scrollTo(0, 0); var t = document.querySelector('#tabs button,#tabs a'); if (t) t.focus(); return true; }
++    return false;
++  };
++
++  scan();
++  new MutationObserver(function () { clearTimeout(window.__tvs); window.__tvs = setTimeout(scan, 60); })
++    .observe(document.body, { childList: true, subtree: true });
++  var first = document.querySelector('#tabs .on,#tabs [aria-selected="true"],#tabs button,#tabs a');
++  if (first) first.focus();
++})();
 diff --git a/tip/src/main/java/cz/filmovytip/tv/MainActivity.java b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 new file mode 100644
-index 0000000..1da764f
+index 0000000..2f976a8
 --- /dev/null
 +++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
-@@ -0,0 +1,620 @@
+@@ -0,0 +1,228 @@
 +package cz.filmovytip.tv;
 +
 +import android.app.Activity;
-+import android.app.AlertDialog;
 +import android.content.ActivityNotFoundException;
 +import android.content.Intent;
-+import android.content.res.ColorStateList;
-+import android.graphics.Bitmap;
-+import android.graphics.BitmapFactory;
 +import android.graphics.Color;
-+import android.graphics.Typeface;
-+import android.graphics.drawable.ColorDrawable;
-+import android.graphics.drawable.GradientDrawable;
-+import android.graphics.drawable.StateListDrawable;
 +import android.net.Uri;
 +import android.os.Bundle;
 +import android.os.Handler;
 +import android.os.Looper;
 +import android.util.Log;
-+import android.util.LruCache;
-+import android.util.TypedValue;
 +import android.view.Gravity;
 +import android.view.KeyEvent;
-+import android.view.View;
-+import android.view.ViewGroup;
-+import android.widget.AbsListView;
-+import android.widget.BaseAdapter;
++import android.webkit.JavascriptInterface;
++import android.webkit.WebResourceRequest;
++import android.webkit.WebResourceResponse;
++import android.webkit.WebSettings;
++import android.webkit.WebView;
++import android.webkit.WebViewClient;
 +import android.widget.FrameLayout;
-+import android.widget.GridView;
-+import android.widget.HorizontalScrollView;
-+import android.widget.ImageView;
-+import android.widget.LinearLayout;
-+import android.widget.ScrollView;
 +import android.widget.TextView;
 +import android.widget.Toast;
 +
-+import org.json.JSONArray;
-+import org.json.JSONObject;
-+
++import java.io.ByteArrayInputStream;
 +import java.io.ByteArrayOutputStream;
 +import java.io.File;
++import java.io.FileInputStream;
 +import java.io.FileOutputStream;
 +import java.io.InputStream;
 +import java.net.HttpURLConnection;
 +import java.net.URL;
 +import java.nio.charset.StandardCharsets;
-+import java.nio.file.Files;
-+import java.text.Collator;
-+import java.util.ArrayList;
-+import java.util.Collections;
-+import java.util.Comparator;
-+import java.util.List;
-+import java.util.Locale;
-+import java.util.TreeMap;
 +import java.util.concurrent.ExecutorService;
 +import java.util.concurrent.Executors;
 +
-+/** Filmový tip TV: the ČSFD recommendations, filtered and sorted with the remote, opened in Stremio. */
++/**
++ * Filmový tip TV: the ČSFD "Filmový tip" web app itself (index.html + data.js, published weekly to GitHub), shown in a
++ * WebView with remote-control navigation (tv.js) and Stremio playback.
++ */
 +public class MainActivity extends Activity {
 +    private static final String TAG = "FilmovyTip";
-+    private static final String URL_CATALOG = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/catalog.json";
-+    private static final String[] TABS = {"Tipy pro tebe", "Chci vidět", "Zopakuj si", "Vše"};
-+    private static final String[] TYPES = {"Filmy i seriály", "Jen filmy", "Jen seriály"};
-+    private static final String[] YEARS = {"Všechny roky", "2020 a novější", "2010–2019", "2000–2009", "1990–1999", "Starší než 1990"};
-+    private static final int[] MIN_PCT = {0, 60, 70, 80, 90};
-+    private static final String[] SORTS = {"Podle tipu %", "Podle ČSFD %", "Nejnovější", "Podle názvu"};
-+    private static final int ACCENT = 0xFFFFC850, BG = 0xFF12131F, CARD = 0xFF1E2033, TEXT2 = 0xFFB4B7C9;
-+
-+    static final class Item {
-+        String imdb, title, orig, kind, poster;
-+        int year, mine, len, pct = -1;
-+        double csfd = -1;
-+        boolean want;
-+        List<String> genres = new ArrayList<>(), countries = new ArrayList<>(), directors = new ArrayList<>(),
-+                actors = new ArrayList<>(), pro = new ArrayList<>(), con = new ArrayList<>(), sim = new ArrayList<>();
-+    }
++    private static final String BASE = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/";
++    private static final String[] FILES = {"index.html", "data.js", "ids.js"};
++    /** The page's own address: "localhost" makes the app use direct poster links (no poster packs). */
++    private static final String HOST = "https://localhost/";
 +
 +    private final Handler ui = new Handler(Looper.getMainLooper());
-+    private final ExecutorService net = Executors.newFixedThreadPool(4);
-+    private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
-+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
-+    };
-+
-+    private List<Item> all = new ArrayList<>();
-+    private final List<Item> shown = new ArrayList<>();
-+    private String updated = "";
-+    // Filters.
-+    private int tab = 0, type = 0, years = 0, minPct = 0, sort = 0;
-+    private boolean unseen = true;
-+    private String genre = null, director = null;
-+
-+    private TextView[] tabViews;
-+    private TextView bType, bGenre, bYear, bPct, bUnseen, bSort, bDirector, count;
-+    private GridView grid;
-+    private GridAdapter adapter;
-+    private FrameLayout root;
-+    private View detail;
++    private final ExecutorService net = Executors.newSingleThreadExecutor();
++    private WebView web;
++    private TextView status;
++    private File dir;
++    private boolean loaded;
 +
 +    @Override
 +    protected void onCreate(Bundle b) {
 +        super.onCreate(b);
-+        root = new FrameLayout(this);
-+        root.setBackgroundColor(BG);
-+        root.addView(buildMain());
++        dir = new File(getFilesDir(), "web");
++        dir.mkdirs();
++        FrameLayout root = new FrameLayout(this);
++        root.setBackgroundColor(0xFF0E1117);
++        web = new WebView(this);
++        web.setBackgroundColor(0xFF0E1117);
++        WebSettings s = web.getSettings();
++        s.setJavaScriptEnabled(true);
++        s.setDomStorageEnabled(true);
++        s.setMediaPlaybackRequiresUserGesture(true);
++        s.setTextZoom(110);
++        web.addJavascriptInterface(new Bridge(), "TV");
++        web.setWebViewClient(new Client());
++        root.addView(web);
++        status = new TextView(this);
++        status.setTextColor(Color.WHITE);
++        status.setTextSize(22);
++        status.setGravity(Gravity.CENTER);
++        status.setText("Načítám Filmový tip…");
++        root.addView(status, new FrameLayout.LayoutParams(-1, -1));
 +        setContentView(root);
-+        File cache = new File(getFilesDir(), "catalog.json");
-+        if (cache.exists()) {
-+            net.execute(() -> {
-+                try {
-+                    List<Item> items = parse(new String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8));
-+                    ui.post(() -> setItems(items));
-+                } catch (Exception e) {
-+                    Log.w(TAG, "Cache unreadable", e);
-+                }
-+            });
-+        } else {
-+            count.setText("Načítám tipy…");
-+        }
++
++        if (haveAll()) show();
 +        net.execute(() -> {
-+            try {
-+                String json = download(URL_CATALOG + "?t=" + (System.currentTimeMillis() / 3600_000L));
-+                List<Item> items = parse(json);
-+                try (FileOutputStream o = new FileOutputStream(cache)) {
-+                    o.write(json.getBytes(StandardCharsets.UTF_8));
++            boolean ok = true;
++            for (String f : FILES) {
++                try {
++                    byte[] data = fetch(BASE + f + "?t=" + (System.currentTimeMillis() / 3600_000L));
++                    File tmp = new File(dir, f + ".tmp");
++                    try (FileOutputStream o = new FileOutputStream(tmp)) {
++                        o.write(data);
++                    }
++                    if (!tmp.renameTo(new File(dir, f))) ok = false;
++                } catch (Exception e) {
++                    Log.w(TAG, "Download " + f + " failed: " + e);
++                    ok = false;
 +                }
-+                ui.post(() -> setItems(items));
-+            } catch (Exception e) {
-+                Log.w(TAG, "Download failed", e);
-+                ui.post(() -> {
-+                    if (all.isEmpty()) count.setText("Tipy se nepodařilo stáhnout. Zkontroluj připojení.");
-+                });
 +            }
++            boolean done = ok;
++            ui.post(() -> {
++                if (!loaded && haveAll()) show();   // first run: show once downloaded (later runs show the saved copy)
++                else if (!loaded) status.setText(done ? "Chyba při načítání" : "Tipy se nepodařilo stáhnout. Zkontroluj připojení.");
++            });
 +        });
++    }
++
++    private boolean haveAll() {
++        for (String f : FILES) if (!new File(dir, f).exists()) return false;
++        return true;
++    }
++
++    private void show() {
++        loaded = true;
++        web.loadUrl(HOST + "index.html");
 +    }
 +
 +    @Override
 +    protected void onDestroy() {
 +        net.shutdownNow();
++        web.destroy();
 +        super.onDestroy();
-+    }
-+
-+    // ------------------------------------------------------------------ layout
-+
-+    private int dp(float v) {
-+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
-+    }
-+
-+    private TextView text(float sp, int color, boolean bold) {
-+        TextView t = new TextView(this);
-+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-+        t.setTextColor(color);
-+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-+        return t;
-+    }
-+
-+    private static GradientDrawable round(int color, float radius) {
-+        GradientDrawable g = new GradientDrawable();
-+        g.setColor(color);
-+        g.setCornerRadius(radius);
-+        return g;
-+    }
-+
-+    /** A focusable pill: white with dark text when focused. */
-+    private TextView button(String label, View.OnClickListener click) {
-+        TextView t = text(15, Color.WHITE, false);
-+        t.setText(label);
-+        t.setPadding(dp(14), dp(6), dp(14), dp(6));
-+        t.setFocusable(true);
-+        t.setClickable(true);
-+        t.setSingleLine(true);
-+        StateListDrawable s = new StateListDrawable();
-+        s.addState(new int[]{android.R.attr.state_focused}, round(Color.WHITE, dp(18)));
-+        s.addState(new int[]{}, round(CARD, dp(18)));
-+        t.setBackground(s);
-+        t.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}},
-+                new int[]{Color.BLACK, Color.WHITE}));
-+        t.setOnClickListener(click);
-+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-+                ViewGroup.LayoutParams.WRAP_CONTENT);
-+        lp.setMarginEnd(dp(8));
-+        t.setLayoutParams(lp);
-+        return t;
-+    }
-+
-+    private View buildMain() {
-+        LinearLayout col = new LinearLayout(this);
-+        col.setOrientation(LinearLayout.VERTICAL);
-+        col.setPadding(dp(32), dp(18), dp(32), 0);
-+
-+        LinearLayout head = new LinearLayout(this);
-+        head.setGravity(Gravity.CENTER_VERTICAL);
-+        TextView title = text(24, Color.WHITE, true);
-+        title.setText("Filmový tip");
-+        head.addView(title);
-+        count = text(14, TEXT2, false);
-+        count.setPadding(dp(16), 0, 0, 0);
-+        head.addView(count);
-+        col.addView(head);
-+
-+        LinearLayout tabs = new LinearLayout(this);
-+        tabs.setPadding(0, dp(10), 0, 0);
-+        tabViews = new TextView[TABS.length];
-+        for (int i = 0; i < TABS.length; i++) {
-+            final int n = i;
-+            tabViews[i] = button(TABS[i], v -> {
-+                tab = n;
-+                director = null;
-+                apply(true);
-+            });
-+            tabs.addView(tabViews[i]);
-+        }
-+        col.addView(tabs);
-+
-+        LinearLayout filters = new LinearLayout(this);
-+        filters.setPadding(0, dp(8), 0, dp(8));
-+        bType = button("", v -> choose("Typ", TYPES, type, i -> type = i));
-+        bGenre = button("", v -> chooseGenre());
-+        bYear = button("", v -> choose("Rok", YEARS, years, i -> years = i));
-+        String[] pcts = new String[MIN_PCT.length];
-+        for (int i = 0; i < pcts.length; i++) pcts[i] = MIN_PCT[i] == 0 ? "Jakýkoli tip" : "Tip aspoň " + MIN_PCT[i] + " %";
-+        bPct = button("", v -> choose("Minimální tip", pcts, minPct, i -> minPct = i));
-+        bUnseen = button("", v -> {
-+            unseen = !unseen;
-+            apply(true);
-+        });
-+        bSort = button("", v -> choose("Řazení", SORTS, sort, i -> sort = i));
-+        bDirector = button("", v -> {
-+            director = null;
-+            apply(true);
-+        });
-+        for (View v : new View[]{bType, bGenre, bYear, bPct, bUnseen, bSort, bDirector}) filters.addView(v);
-+        HorizontalScrollView hs = new HorizontalScrollView(this);
-+        hs.setHorizontalScrollBarEnabled(false);
-+        hs.addView(filters);
-+        col.addView(hs);
-+
-+        grid = new GridView(this);
-+        grid.setNumColumns(7);
-+        grid.setVerticalSpacing(dp(10));
-+        grid.setHorizontalSpacing(dp(12));
-+        grid.setPadding(dp(4), dp(4), dp(4), dp(16));
-+        grid.setClipToPadding(false);
-+        grid.setSelector(round(0x00000000, 0));
-+        grid.setDrawSelectorOnTop(false);
-+        adapter = new GridAdapter();
-+        grid.setAdapter(adapter);
-+        grid.setOnItemClickListener((p, v, pos, id) -> showDetail(shown.get(pos)));
-+        col.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-+        updateLabels();
-+        return col;
-+    }
-+
-+    interface Pick { void set(int i); }
-+
-+    private void choose(String title, String[] options, int current, Pick pick) {
-+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-+                .setTitle(title)
-+                .setSingleChoiceItems(options, current, (d, i) -> {
-+                    pick.set(i);
-+                    d.dismiss();
-+                    apply(true);
-+                })
-+                .show();
-+    }
-+
-+    private void chooseGenre() {
-+        TreeMap<String, Integer> counts = new TreeMap<>(Collator.getInstance(new Locale("cs", "CZ")));
-+        for (Item it : all) for (String g : it.genres) counts.merge(g, 1, Integer::sum);
-+        List<String> names = new ArrayList<>();
-+        names.add("Všechny žánry");
-+        for (String g : counts.keySet()) if (counts.get(g) >= 10) names.add(g);
-+        int cur = genre == null ? 0 : Math.max(0, names.indexOf(genre));
-+        choose("Žánr", names.toArray(new String[0]), cur, i -> genre = i == 0 ? null : names.get(i));
-+    }
-+
-+    private void updateLabels() {
-+        for (int i = 0; i < tabViews.length; i++) {
-+            tabViews[i].setTypeface(i == tab && director == null ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-+            tabViews[i].setText((i == tab && director == null ? "● " : "") + TABS[i]);
-+        }
-+        bType.setText(TYPES[type]);
-+        bGenre.setText(genre == null ? "Všechny žánry" : genre);
-+        bYear.setText(YEARS[years]);
-+        bPct.setText(MIN_PCT[minPct] == 0 ? "Jakýkoli tip" : "Tip aspoň " + MIN_PCT[minPct] + " %");
-+        bUnseen.setText(unseen ? "✓ Jen nezhlédnuté" : "I zhlédnuté");
-+        bUnseen.setVisibility(tab == 3 || director != null ? View.VISIBLE : View.GONE);
-+        bSort.setText(SORTS[sort]);
-+        bDirector.setText("Režie: " + director + "  ✕");
-+        bDirector.setVisibility(director == null ? View.GONE : View.VISIBLE);
-+    }
-+
-+    // ------------------------------------------------------------------ data
-+
-+    private void setItems(List<Item> items) {
-+        all = items;
-+        apply(false);
-+    }
-+
-+    private boolean matches(Item it) {
-+        if (director != null) {
-+            if (!it.directors.contains(director)) return false;
-+            if (unseen && it.mine > 0) return false;
-+        } else {
-+            switch (tab) {
-+                case 0: if (it.mine > 0 || it.pct < 0) return false; break;
-+                case 1: if (!it.want || it.mine > 0) return false; break;
-+                case 2: if (it.mine < 4) return false; break;
-+                default: if (unseen && it.mine > 0) return false;
-+            }
-+        }
-+        if (type == 1 && !it.kind.equals("movie")) return false;
-+        if (type == 2 && !it.kind.equals("series")) return false;
-+        if (genre != null && !it.genres.contains(genre)) return false;
-+        int y = it.year;
-+        switch (years) {
-+            case 1: if (y < 2020) return false; break;
-+            case 2: if (y < 2010 || y > 2019) return false; break;
-+            case 3: if (y < 2000 || y > 2009) return false; break;
-+            case 4: if (y < 1990 || y > 1999) return false; break;
-+            case 5: if (y >= 1990 || y == 0) return false; break;
-+            default: break;
-+        }
-+        return MIN_PCT[minPct] == 0 || it.pct >= MIN_PCT[minPct];
-+    }
-+
-+    private void apply(boolean scrollTop) {
-+        shown.clear();
-+        for (Item it : all) if (matches(it)) shown.add(it);
-+        Comparator<Item> c;
-+        switch (sort) {
-+            case 1: c = (a, b) -> Double.compare(b.csfd, a.csfd); break;
-+            case 2: c = (a, b) -> Integer.compare(b.year, a.year); break;
-+            case 3:
-+                Collator col = Collator.getInstance(new Locale("cs", "CZ"));
-+                c = (a, b) -> col.compare(a.title, b.title);
-+                break;
-+            default: c = (a, b) -> a.pct != b.pct ? Integer.compare(b.pct, a.pct) : Double.compare(b.csfd, a.csfd);
-+        }
-+        Collections.sort(shown, c);
-+        adapter.notifyDataSetChanged();
-+        if (scrollTop) grid.setSelection(0);
-+        updateLabels();
-+        count.setText(all.isEmpty() ? "Načítám tipy…" : shown.size() + " titulů" + (updated.isEmpty() ? "" : " · data z " + updated));
-+    }
-+
-+    private List<Item> parse(String json) throws Exception {
-+        JSONObject o = new JSONObject(json);
-+        String up = o.optString("updated", "");
-+        JSONArray a = o.getJSONArray("items");
-+        List<Item> out = new ArrayList<>(a.length());
-+        for (int i = 0; i < a.length(); i++) {
-+            JSONObject x = a.optJSONObject(i);
-+            if (x == null) continue;
-+            Item it = new Item();
-+            it.imdb = x.optString("i", "");
-+            if (!it.imdb.startsWith("tt")) continue;
-+            it.title = x.optString("t", "");
-+            it.orig = x.optString("ot", "");
-+            it.kind = x.optString("k", "movie");
-+            it.poster = x.optString("p", "");
-+            it.year = x.optInt("y", 0);
-+            it.mine = x.optInt("m", 0);
-+            it.len = x.optInt("len", 0);
-+            it.pct = x.isNull("pct") ? -1 : (int) Math.round(x.optDouble("pct", -1));
-+            it.csfd = x.isNull("r") ? -1 : x.optDouble("r", -1);
-+            it.want = x.optInt("wt", 0) == 1;
-+            list(x, "g", it.genres);
-+            list(x, "c", it.countries);
-+            list(x, "d", it.directors);
-+            list(x, "a", it.actors);
-+            list(x, "pro", it.pro);
-+            list(x, "con", it.con);
-+            list(x, "sim", it.sim);
-+            out.add(it);
-+        }
-+        ui.post(() -> updated = up);
-+        return out;
-+    }
-+
-+    private static void list(JSONObject o, String k, List<String> into) {
-+        JSONArray a = o.optJSONArray(k);
-+        if (a != null) for (int i = 0; i < a.length(); i++) {
-+            String s = a.optString(i, "");
-+            if (!s.isEmpty()) into.add(s);
-+        }
 +    }
 +
 +    private static byte[] fetch(String url) throws Exception {
 +        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-+        c.setConnectTimeout(10000);
-+        c.setReadTimeout(20000);
++        c.setConnectTimeout(15000);
++        c.setReadTimeout(60000);
 +        try (InputStream in = c.getInputStream()) {
 +            ByteArrayOutputStream out = new ByteArrayOutputStream();
-+            byte[] buf = new byte[16384];
++            byte[] buf = new byte[65536];
 +            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
 +            return out.toByteArray();
 +        } finally {
@@ -4986,223 +4854,99 @@ index 0000000..1da764f
 +        }
 +    }
 +
-+    private static String download(String url) throws Exception {
-+        return new String(fetch(url), StandardCharsets.UTF_8);
-+    }
-+
-+    private void loadImage(ImageView v, String url) {
-+        v.setTag(url);
-+        Bitmap cached = url.isEmpty() ? null : images.get(url);
-+        v.setImageBitmap(cached);
-+        if (cached != null || url.isEmpty()) return;
-+        net.execute(() -> {
++    private final class Client extends WebViewClient {
++        @Override
++        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
++            Uri u = r.getUrl();
++            if (!"localhost".equals(u.getHost())) return null;
++            String name = u.getLastPathSegment();
++            if ("tv.js".equals(name)) return asset("tv.js", "application/javascript");
++            File f = name == null ? null : new File(dir, name);
++            if (f == null || !f.exists() || !f.getParentFile().equals(dir))
++                return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null,
++                        new ByteArrayInputStream(new byte[0]));
 +            try {
-+                if (!url.equals(v.getTag())) return;
-+                byte[] data = fetch(url);
-+                Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
-+                if (b == null) return;
-+                images.put(url, b);
-+                ui.post(() -> {
-+                    if (url.equals(v.getTag())) v.setImageBitmap(b);
-+                });
++                return new WebResourceResponse(name.endsWith(".html") ? "text/html" : "application/javascript", "utf-8",
++                        new FileInputStream(f));
 +            } catch (Exception e) {
-+                Log.d(TAG, "No poster " + url + ": " + e);
++                return null;
 +            }
-+        });
-+    }
++        }
 +
-+    private static String score(Item it) {
-+        if (it.mine > 0) return "Moje ★" + it.mine;
-+        if (it.pct >= 0) return "Tip " + it.pct + " %";
-+        return "";
-+    }
-+
-+    // ------------------------------------------------------------------ grid
-+
-+    private final class GridAdapter extends BaseAdapter {
-+        @Override public int getCount() { return shown.size(); }
-+        @Override public Object getItem(int p) { return shown.get(p); }
-+        @Override public long getItemId(int p) { return p; }
++        private WebResourceResponse asset(String name, String mime) {
++            try {
++                return new WebResourceResponse(mime, "utf-8", getAssets().open(name));
++            } catch (Exception e) {
++                return null;
++            }
++        }
 +
 +        @Override
-+        public View getView(int p, View convert, ViewGroup parent) {
-+            LinearLayout cell = (LinearLayout) convert;
-+            if (cell == null) {
-+                cell = new LinearLayout(MainActivity.this);
-+                cell.setOrientation(LinearLayout.VERTICAL);
-+                cell.setPadding(dp(4), dp(4), dp(4), dp(6));
-+                StateListDrawable s = new StateListDrawable();
-+                GradientDrawable on = round(0x33FFFFFF, dp(10));
-+                on.setStroke(dp(3), ACCENT);
-+                s.addState(new int[]{android.R.attr.state_selected}, on);
-+                s.addState(new int[]{android.R.attr.state_pressed}, on);
-+                s.addState(new int[]{}, new ColorDrawable(0));
-+                cell.setBackground(s);
-+                ImageView img = new ImageView(MainActivity.this);
-+                img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-+                img.setBackground(round(CARD, dp(6)));
-+                img.setClipToOutline(true);
-+                cell.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
-+                TextView t = text(13, Color.WHITE, true);
-+                t.setSingleLine(true);
-+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-+                t.setPadding(dp(2), dp(4), dp(2), 0);
-+                cell.addView(t);
-+                TextView m = text(11, TEXT2, false);
-+                m.setSingleLine(true);
-+                m.setPadding(dp(2), 0, dp(2), 0);
-+                cell.addView(m);
-+                cell.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-+                        ViewGroup.LayoutParams.WRAP_CONTENT));
-+            }
-+            Item it = shown.get(p);
-+            loadImage((ImageView) cell.getChildAt(0), it.poster);
-+            ((TextView) cell.getChildAt(1)).setText(it.title);
-+            String sc = score(it);
-+            ((TextView) cell.getChildAt(2)).setText((sc.isEmpty() ? "" : sc + " · ") + (it.year > 0 ? it.year : ""));
-+            return cell;
++        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
++            Uri u = r.getUrl();
++            if ("localhost".equals(u.getHost())) return false;
++            openExternal(u.toString());
++            return true;
++        }
++
++        @Override
++        public void onPageFinished(WebView v, String url) {
++            status.setVisibility(android.view.View.GONE);
++            // The remote-control layer: loaded after the page's own scripts.
++            v.evaluateJavascript("(function(){function add(n,f){var s=document.createElement('script');s.src='"
++                    + HOST + "'+n;s.onload=f;s.onerror=f;document.body.appendChild(s);}"
++                    + "add('ids.js',function(){add('tv.js')});})()", null);
 +        }
 +    }
 +
-+    // ------------------------------------------------------------------ detail
-+
-+    private void showDetail(Item it) {
-+        closeDetail();
-+        ScrollView sv = new ScrollView(this);
-+        sv.setBackgroundColor(0xF20C0D16);
-+        LinearLayout row = new LinearLayout(this);
-+        row.setPadding(dp(48), dp(32), dp(48), dp(32));
-+        sv.addView(row);
-+
-+        ImageView img = new ImageView(this);
-+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-+        img.setBackground(round(CARD, dp(8)));
-+        img.setClipToOutline(true);
-+        loadImage(img, it.poster);
-+        row.addView(img, new LinearLayout.LayoutParams(dp(220), dp(312)));
-+
-+        LinearLayout info = new LinearLayout(this);
-+        info.setOrientation(LinearLayout.VERTICAL);
-+        info.setPadding(dp(32), 0, 0, 0);
-+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-+
-+        TextView t = text(28, Color.WHITE, true);
-+        t.setText(it.title);
-+        info.addView(t);
-+        if (!it.orig.isEmpty() && !it.orig.equals(it.title)) {
-+            TextView o = text(15, TEXT2, false);
-+            o.setText(it.orig);
-+            info.addView(o);
-+        }
-+        List<String> meta = new ArrayList<>();
-+        meta.add(it.kind.equals("series") ? "Seriál" : "Film");
-+        meta.addAll(it.genres);
-+        if (it.year > 0) meta.add(String.valueOf(it.year));
-+        if (!it.countries.isEmpty()) meta.add(String.join(" / ", it.countries));
-+        if (it.len > 0) meta.add(it.len + " min");
-+        TextView m = text(15, TEXT2, false);
-+        m.setText(String.join(" · ", meta));
-+        m.setPadding(0, dp(6), 0, 0);
-+        info.addView(m);
-+
-+        List<String> scores = new ArrayList<>();
-+        if (it.pct >= 0) scores.add("Tip " + it.pct + " %");
-+        if (it.csfd >= 0) scores.add("ČSFD " + String.format(Locale.ROOT, "%.0f", it.csfd) + " %");
-+        if (it.mine > 0) scores.add("Moje hodnocení " + "★★★★★".substring(0, Math.min(5, it.mine)));
-+        TextView s = text(20, ACCENT, true);
-+        s.setText(String.join("   ", scores));
-+        s.setPadding(0, dp(10), 0, dp(4));
-+        info.addView(s);
-+
-+        if (!it.directors.isEmpty()) info.addView(line("Režie: ", String.join(", ", it.directors)));
-+        if (!it.actors.isEmpty()) info.addView(line("Hrají: ", String.join(", ", it.actors)));
-+        if (!it.pro.isEmpty()) {
-+            info.addView(heading("Proč se ti to bude líbit"));
-+            for (String p : it.pro) info.addView(bullet("+ ", p, 0xFF8FE388));
-+        }
-+        if (!it.con.isEmpty()) {
-+            info.addView(heading("Ale pozor"));
-+            for (String p : it.con) info.addView(bullet("– ", p, 0xFFFF9A8A));
-+        }
-+        if (!it.sim.isEmpty()) {
-+            info.addView(heading("Podobné, které jsi viděl"));
-+            info.addView(bullet("", String.join(" · ", it.sim), TEXT2));
-+        }
-+
-+        LinearLayout buttons = new LinearLayout(this);
-+        buttons.setPadding(0, dp(18), 0, 0);
-+        TextView play = button("▶  Přehrát ve Stremiu", v -> play(it));
-+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-+        buttons.addView(play);
-+        if (!it.directors.isEmpty()) {
-+            String d = it.directors.get(0);
-+            buttons.addView(button("Další od: " + d, v -> {
-+                director = d;
-+                unseen = false;
-+                closeDetail();
-+                apply(true);
-+            }));
-+        }
-+        buttons.addView(button("Zpět", v -> closeDetail()));
-+        info.addView(buttons);
-+
-+        detail = sv;
-+        root.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-+        play.requestFocus();
-+    }
-+
-+    private TextView line(String label, String value) {
-+        TextView t = text(15, Color.WHITE, false);
-+        t.setText(label + value);
-+        t.setPadding(0, dp(3), 0, 0);
-+        return t;
-+    }
-+
-+    private TextView heading(String s) {
-+        TextView t = text(16, Color.WHITE, true);
-+        t.setText(s);
-+        t.setPadding(0, dp(12), 0, dp(2));
-+        return t;
-+    }
-+
-+    private TextView bullet(String mark, String s, int color) {
-+        TextView t = text(15, color, false);
-+        t.setText(mark + s);
-+        t.setPadding(dp(4), dp(2), 0, 0);
-+        return t;
-+    }
-+
-+    private void closeDetail() {
-+        if (detail != null) {
-+            root.removeView(detail);
-+            detail = null;
-+            grid.requestFocus();
-+        }
-+    }
-+
-+    private void play(Item it) {
-+        String uri = "stremio:///detail/" + it.kind + "/" + it.imdb + (it.kind.equals("movie") ? "/" + it.imdb : "");
++    private void openExternal(String url) {
 +        try {
-+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 +        } catch (ActivityNotFoundException e) {
-+            Toast.makeText(this, "Stremio není nainstalované", Toast.LENGTH_LONG).show();
++            Toast.makeText(this, "Tohle se na projektoru otevřít nedá", Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    /** Called from tv.js. */
++    private final class Bridge {
++        @JavascriptInterface
++        public void play(String kind, String imdb) {
++            String k = "series".equals(kind) ? "series" : "movie";
++            String uri = "stremio:///detail/" + k + "/" + imdb + (k.equals("movie") ? "/" + imdb : "");
++            ui.post(() -> {
++                try {
++                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++                } catch (ActivityNotFoundException e) {
++                    Toast.makeText(MainActivity.this, "Stremio není nainstalované", Toast.LENGTH_LONG).show();
++                }
++            });
++        }
++
++        @JavascriptInterface
++        public void open(String url) {
++            ui.post(() -> openExternal(url));
++        }
++
++        @JavascriptInterface
++        public void toast(String text) {
++            ui.post(() -> Toast.makeText(MainActivity.this, text, Toast.LENGTH_SHORT).show());
++        }
++
++        @JavascriptInterface
++        public void exit() {
++            ui.post(MainActivity.this::finish);
 +        }
 +    }
 +
 +    @Override
-+    public boolean onKeyDown(int keyCode, KeyEvent event) {
-+        if (keyCode == KeyEvent.KEYCODE_BACK) {
-+            if (detail != null) {
-+                closeDetail();
-+                return true;
-+            }
-+            if (director != null) {
-+                director = null;
-+                apply(true);
-+                return true;
-+            }
++    public boolean dispatchKeyEvent(KeyEvent e) {
++        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && loaded) {
++            if (e.getAction() == KeyEvent.ACTION_UP) web.evaluateJavascript("window.tvBack&&tvBack()", v -> {
++                if (!"true".equals(v)) finish();
++            });
++            return true;
 +        }
-+        return super.onKeyDown(keyCode, event);
++        return super.dispatchKeyEvent(e);
 +    }
 +}
 diff --git a/tip/src/main/res/drawable-nodpi/banner.png b/tip/src/main/res/drawable-nodpi/banner.png
