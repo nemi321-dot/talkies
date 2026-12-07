@@ -374,6 +374,13 @@ html.tv{--tvbar:25.5vh}
 .tv .tvbar .tvwhy div{font-size:18px;margin-bottom:6px}
 .tvtoast{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:#222833;color:#fff;font-size:24px;padding:14px 28px;border-radius:14px;z-index:99;box-shadow:var(--shadow)}
 .seenl{font-size:12px;color:var(--muted,#888);margin:4px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.seenl .gst{color:#e6b422}.tv .seenl{font-size:17px}
+.colh1{font-size:15px;margin-bottom:6px}.colh1 b{font-size:17px}.colh1 a{color:inherit}
+.moret{border:2px dashed var(--line);background:transparent;color:var(--muted);border-radius:12px;font:inherit;cursor:pointer;min-height:80px}
+.tv .pgrid .colp{padding:12px 20px}.tv .colh1{font-size:20px;margin-bottom:6px}.tv .colh1 b{font-size:23px}
+.tv .pgrid .strip{grid-template-columns:repeat(8,minmax(0,1fr))!important;gap:18px 26px!important;padding:8px 8px 4px}
+.tv .pgrid .tvt .tt{font-size:18px!important}.tv .pgrid .tvt .tm{font-size:15px!important}
+.tv .moret{font-size:22px;color:#ccc}.tv .moret:focus{outline:5px solid #ffd400;color:#ffd400}
+.tv .fromc{font-size:19px;color:#ffd400;margin-top:4px}
 </style>
 </head>
 <body>
@@ -429,7 +436,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796642855"></script><script src="plots.js?v=1796642924"></script>
+<script src="data.js?v=1796643020"></script><script src="plots.js?v=1796643088"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -979,12 +986,15 @@ function renderCols(K){const p=$('#panel');const cols=(EX.cols||[]).filter(c=>(c
   const grid=document.createElement('div');grid.className='pgrid';
   const prog=(a,b)=>`<div class="prog"><i style="--w:${a/b*100}"></i></div>`;
   if(K==='d'&&B.total){const d=document.createElement('div');d.className='panel';d.innerHTML=`<div class="colh"><h2>🍸 James Bond</h2><b>${B.seen}/${B.total}</b></div>${prog(B.seen,B.total)}<button class="btn" id="sbbond">Ukázat všechny bondovky</button>`;d.querySelector('#sbbond').onclick=()=>go('bond');grid.append(d)}
-  cols.filter(c=>SB.all||c.todo.length).forEach(c=>{const d=document.createElement('div');d.className='panel';const op=SB.open.has(c.name);
-    d.innerHTML=`<div class="colh"><h2>${c.cid?`<a href="https://www.csfd.cz/tvurce/${c.cid}/" target="_blank" rel="noopener">${esc(c.name)}</a>`:esc(c.name)}</h2><b>${c.seen}/${c.total}</b></div>${prog(c.seen,c.total)}
-      <div class="note">${c.todo.length?`chybí ti ${c.todo.length} · `:'✓ máš všechno · '}tvůj průměr ${c.avg!=null?num(c.avg.toFixed(1))+'★':'–'}</div>${seenLine(c.seenl)}<div class="strip"></div>`;
-    const s=d.querySelector('.strip');(op?c.todo:c.todo.slice(0,6)).forEach(x=>s.append(xtile(x,(x.pct!=null?`<span class="tp" style="background:${col(x.pct)}" title="tip pro tebe">${x.pct} %</span>`:x.r!=null?`ČSFD ${x.r} % · `:''))));
+  const ek=x=>{const r=RID.get(x.id);const e=r&&r.st!=null?estSt(r):null;return e!=null?e:(x.r!=null?(x.r+10)/20-.5:2)};
+  cols.forEach(c=>{c.todo.sort((x,y)=>ek(y)-ek(x));const t3=c.todo.slice(0,3).map(ek);c._sc=t3.length?.6*t3.reduce((a,b)=>a+b,0)/t3.length+.4*(c.avg||3):0});
+  cols.sort((x,y)=>y._sc-x._sc);const N=8,ic=K==='a'?'🎭':'🎬';
+  cols.filter(c=>SB.all||c.todo.length).forEach(c=>{const d=document.createElement('div');d.className='panel colp';const op=SB.open.has(c.name);
+    d.innerHTML=`<div class="colh1">${ic} <b>${c.cid?`<a href="https://www.csfd.cz/tvurce/${c.cid}/" target="_blank" rel="noopener">${esc(c.name)}</a>`:esc(c.name)}</b> · tvůj průměr ${c.avg!=null?num(c.avg.toFixed(1))+'★':'–'} · viděno ${c.seen}/${c.total}${c.todo.length?` · chybí ${c.todo.length}`:' · ✓ máš všechno'}</div>${prog(c.seen,c.total)}${seenLine(c.seenl)}<div class="strip"></div>`;
+    const s=d.querySelector('.strip');const show=op?c.todo:c.todo.slice(0,c.todo.length>N?N-1:N);
+    show.forEach(x=>{const t=xtile(x,(x.pct!=null?`<span class="tp" style="background:${col(x.pct)}" title="tip pro tebe">${x.pct} %</span>`:x.r!=null?`ČSFD ${x.r} % · `:''));t.dataset.col=`${ic} ${c.name} (chybí ti ${c.todo.length})`;s.append(t)});
     if(!c.todo.length)s.remove();
-    if(c.todo.length>6){const b=document.createElement('button');b.className='clear';b.textContent=op?'méně':`+ dalších ${c.todo.length-6}`;b.onclick=()=>{op?SB.open.delete(c.name):SB.open.add(c.name);render()};d.append(b)}
+    if(c.todo.length>N){const b=document.createElement('button');b.className='moret';b.textContent=op?'méně':`+${c.todo.length-show.length} dalších`;b.onclick=()=>{op?SB.open.delete(c.name):SB.open.add(c.name);render();const bb=[...document.querySelectorAll('#panel .moret')].find(z=>z.closest('.colp')&&z.closest('.colp').querySelector('.colh1').textContent.includes(c.name));if(bb&&TVM)bb.focus()};s.append(b)}
     grid.append(d)});
   p.append(grid);if(!cols.length)p.insertAdjacentHTML('beforeend','<div class="empty">Sbírky se objeví po dalším přepočtu.</div>')}
 
@@ -1059,7 +1069,7 @@ function tvInfo(id){if(id===tvBar._id&&!tvBar.hidden)return;tvBar._id=id;const r
   const pc=tvPct(r),c=(r.c||[]).slice(0,3).join(' / '),u=r.prev?unseenPrev(r):[];
   tvBar.innerHTML=`<div><h3>${esc(r.t)}</h3><div class="m">${[r.y,c,r.len?r.len+' min':''].filter(Boolean).map(esc).join(' · ')}${(r.g||[]).length?' · '+esc(r.g.slice(0,3).join(', ')):''}</div>
     <div class="sc">${pc!=null?stBadge(estSt(RID.has(r.id)&&r.st!=null?r:{pct:pc}),'tpb')+`<span class="tpp">tip ${pc} %</span>`:r.s!=null?`<span style="color:var(--warn)">tvoje ${stars(r.s)}</span>`:''}${r.r!=null?`<b style="background:${csfdCol(r.r)}">ČSFD ${Math.floor(r.r)} %</b>`:''}</div>
-    ${window.TV_IDS&&!TV_IDS[id]?'<div class="nsb">⚠ Není ve Stremiu – nepůjde přehrát</div>':''}<div class="pp">${(r.d||[]).length?'<span>Režie</span> '+esc(r.d.join(', ')):''}${(r.a||[]).length?'<br><span>Hrají</span> '+esc(r.a.slice(0,3).join(', ')):''}</div>
+    ${(()=>{const ae=document.activeElement;return ae&&ae.dataset&&ae.dataset.col&&+ae.dataset.id===id?`<div class="fromc">Ze sbírky: ${esc(ae.dataset.col)}</div>`:''})()}${window.TV_IDS&&!TV_IDS[id]?'<div class="nsb">⚠ Není ve Stremiu – nepůjde přehrát</div>':''}<div class="pp">${(r.d||[]).length?'<span>Režie</span> '+esc(r.d.join(', ')):''}${(r.a||[]).length?'<br><span>Hrají</span> '+esc(r.a.slice(0,3).join(', ')):''}</div>
     ${u.length?`<div class="seqn">Nejdřív: ${u.map(p=>esc(p[0])+' ('+p[1]+')').join(', ')}</div>`:''}</div>
     <div class="pl">${esc(r.plot||'')}</div><div class="tvwhy">${(()=>{const w=tvWhy(r);return w.length?'<h4>Proč se ti bude líbit</h4>'+w.map(x=>`<div>${esc(x)}</div>`).join(''):''})()}</div>`;
   tvBar.hidden=false;const pl=tvBar.querySelector('.pl');clearInterval(tvBar._s);
