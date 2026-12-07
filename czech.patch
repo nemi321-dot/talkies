@@ -4587,10 +4587,10 @@ index 0000000..efa4dff
 +</manifest>
 diff --git a/tip/src/main/assets/tv.js b/tip/src/main/assets/tv.js
 new file mode 100644
-index 0000000..13dfb33
+index 0000000..ab06183
 --- /dev/null
 +++ b/tip/src/main/assets/tv.js
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,132 @@
 +// Filmový tip on the projector: remote-control navigation, Stremio playback, and the web-only features hidden.
 +(function () {
 +  if (window.__tv) return; window.__tv = 1;
@@ -4602,7 +4602,8 @@ index 0000000..13dfb33
 +    '.act.up,.act.down,.act.seen,#syncst,#recalc,#fbexp,#localonly,#localonly+*{display:none!important}',
 +    '.tvplay{background:#d6333a!important;color:#fff!important;border:0;border-radius:999px;padding:6px 14px;font-weight:600;cursor:pointer}',
 +    '.tvplay.none{background:#2a303c!important;color:#8e96a6!important}',
-+    'html{scroll-behavior:auto}'
++    'html{scroll-behavior:auto;zoom:.68}',
++    '.plot{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}'
 +  ].join('\n');
 +  document.head.appendChild(css);
 +
@@ -4635,7 +4636,14 @@ index 0000000..13dfb33
 +    b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); play(id); };
 +    box.insertBefore(b, box.firstChild);
 +  }
-+  function scan() { fixPicker(); document.querySelectorAll('article.card').forEach(addPlay); }
++  // Sharper posters: ČSFD's 60×85 and 240×340 thumbnails -> 360×510.
++  function sharpen() {
++    document.querySelectorAll('img[src*="/cache/resized/w"]').forEach(function (im) {
++      var u = im.getAttribute('src'), v = u.replace(/\/cache\/resized\/w(60h85|240h340)\//, '/cache/resized/w360h510/');
++      if (v !== u) { im.onerror = function () { if (im.src !== u) im.src = u; else im.style.visibility = 'hidden'; }; im.setAttribute('src', v); }
++    });
++  }
++  function scan() { sharpen(); fixPicker(); document.querySelectorAll('article.card').forEach(addPlay); }
 +
 +  // Links: a ČSFD film plays in Stremio; other links (trailers) open outside; never navigate the page away.
 +  document.addEventListener('click', function (e) {
@@ -4717,7 +4725,7 @@ index 0000000..13dfb33
 +})();
 diff --git a/tip/src/main/java/cz/filmovytip/tv/MainActivity.java b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 new file mode 100644
-index 0000000..2f976a8
+index 0000000..95e846c
 --- /dev/null
 +++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 @@ -0,0 +1,228 @@
@@ -4763,7 +4771,7 @@ index 0000000..2f976a8
 +public class MainActivity extends Activity {
 +    private static final String TAG = "FilmovyTip";
 +    private static final String BASE = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/";
-+    private static final String[] FILES = {"index.html", "data.js", "ids.js"};
++    private static final String[] FILES = {"index.html", "data.js", "ids.js", "tv.js"};
 +    /** The page's own address: "localhost" makes the app use direct poster links (no poster packs). */
 +    private static final String HOST = "https://localhost/";
 +
@@ -4787,7 +4795,7 @@ index 0000000..2f976a8
 +        s.setJavaScriptEnabled(true);
 +        s.setDomStorageEnabled(true);
 +        s.setMediaPlaybackRequiresUserGesture(true);
-+        s.setTextZoom(110);
++        s.setTextZoom(100);
 +        web.addJavascriptInterface(new Bridge(), "TV");
 +        web.setWebViewClient(new Client());
 +        root.addView(web);
@@ -4860,7 +4868,7 @@ index 0000000..2f976a8
 +            Uri u = r.getUrl();
 +            if (!"localhost".equals(u.getHost())) return null;
 +            String name = u.getLastPathSegment();
-+            if ("tv.js".equals(name)) return asset("tv.js", "application/javascript");
++            if ("tv.js".equals(name) && !new File(dir, "tv.js").exists()) return asset("tv.js", "application/javascript");
 +            File f = name == null ? null : new File(dir, name);
 +            if (f == null || !f.exists() || !f.getParentFile().equals(dir))
 +                return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null,
