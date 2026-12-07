@@ -10,7 +10,22 @@
     '.tvplay{background:#d6333a!important;color:#fff!important;border:0;border-radius:999px;padding:6px 14px;font-weight:600;cursor:pointer}',
     '.tvplay.none{background:#2a303c!important;color:#8e96a6!important}',
     'html{scroll-behavior:auto;zoom:.68}',
-    '.plot{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}'
+    '.plot{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}',
+    'article.card:focus,a.tile:focus{outline:4px solid #ffc850!important;outline-offset:3px;border-radius:14px}',
+    'article.card .tvplay,article.card .actions .whyb,article.card .why{display:none!important}',
+    '#tvd{position:fixed;inset:0;z-index:100;background:rgba(8,10,14,.96);display:flex;gap:44px;padding:48px 64px;box-sizing:border-box}',
+    '#tvd img{width:340px;height:482px;object-fit:cover;border-radius:14px;flex:none;box-shadow:0 10px 40px #000}',
+    '#tvd .r{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;overflow:auto}',
+    '#tvd h1{margin:0;font-size:40px;line-height:1.1}',
+    '#tvd .m{font-size:20px;color:#aab2c0}',
+    '#tvd .sc{display:flex;gap:12px;align-items:center;font-size:20px}',
+    '#tvd .sc b{padding:4px 12px;border-radius:8px;color:#fff}',
+    '#tvd .p{font-size:22px;line-height:1.5;color:#e7eaf0}',
+    '#tvd .pp{font-size:18px;color:#aab2c0;line-height:1.45}',
+    '#tvd .bt{display:flex;gap:16px;margin-top:auto;padding-top:10px}',
+    '#tvd .bt button{font-size:22px;padding:12px 28px;border-radius:999px;border:0;background:#2a303c;color:#fff;font-weight:600}',
+    '#tvd .bt button.pl{background:#d6333a}',
+    '#tvd .bt button:focus{outline:4px solid #ffc850!important;outline-offset:3px}'
   ].join('\n');
   document.head.appendChild(css);
 
@@ -50,12 +65,82 @@
       if (v !== u) { im.onerror = function () { if (im.src !== u) im.src = u; else im.style.visibility = 'hidden'; }; im.setAttribute('src', v); }
     });
   }
-  function scan() { sharpen(); fixPicker(); document.querySelectorAll('article.card').forEach(addPlay); }
+  function scan() {
+    sharpen(); fixPicker();
+    document.querySelectorAll('article.card').forEach(function (c) { addPlay(c); if (!c.hasAttribute('tabindex')) c.tabIndex = 0; });
+    // Tabs are rebuilt on every switch: put the cursor back on the chosen tab.
+    if (wantTab && (!document.activeElement || document.activeElement === document.body)) {
+      var on = document.querySelector('#tabs .tab.on'); if (on) on.focus({ preventScroll: true });
+    }
+    wantTab = false;
+  }
+  var wantTab = false;
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('#tabs')) wantTab = true; }, true);
+
+  // ---- Detail: OK on a film opens it; ▶ is focused, so a second OK plays. ----
+  var D = null, back = null;
+  function rec(id) {
+    id = +id;
+    try { if (typeof RID !== 'undefined' && RID.get(id)) return RID.get(id); } catch (e) {}
+    var L = (window.RECS || []).concat(window.REWATCH || []);
+    for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i];
+    return null;
+  }
+  function h(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function openDetail(el) {
+    var a = el.matches('a[href]') ? el : el.querySelector('a[href*="csfd.cz/film/"]');
+    var id = a && csfdId(a.href); if (!id) return;
+    var r = rec(id);
+    if (!r) { play(id); return; }
+    back = el;
+    var poster = (r.p || '').replace(/\/cache\/resized\/w\d+h\d+\//, '/cache/resized/w360h510/');
+    var tip = null; try { tip = P(r); } catch (e) {}
+    var colr = function (v) { try { return col(v); } catch (e) { return '#2a9d5c'; } };
+    var meta = [r.type === 'serial' ? 'seriál' : null, r.y, (r.c || []).join(' / '), r.len ? r.len + ' min' : null].filter(Boolean).join(' · ');
+    var seq = ''; try { seq = seqHtml(r) || ''; } catch (e) {}
+    D = document.createElement('div'); D.id = 'tvd';
+    D.innerHTML = '<img src="' + h(poster.indexOf('//') === 0 ? 'https:' + poster : poster) + '" onerror="this.style.visibility=\'hidden\'">' +
+      '<div class="r"><h1>' + h(r.t) + '</h1>' +
+      '<div class="m">' + h(meta) + (r.ot && r.ot !== r.t ? ' · <i>' + h(r.ot) + '</i>' : '') + '</div>' +
+      '<div class="m">' + h((r.g || []).join(', ')) + '</div>' +
+      '<div class="sc">' + (tip != null ? '<b style="background:' + colr(tip) + '">Tip ' + tip + ' %</b>' : '') +
+        (r.r != null ? '<b style="background:#d6333a">ČSFD ' + Math.floor(r.r) + ' %</b>' : '') +
+        (r.mine != null ? '<span>Moje ' + '★'.repeat(r.mine) + '</span>' : (r.s ? '<span>Moje ' + '★'.repeat(r.s) + '</span>' : '')) +
+        (r.want ? '<span>📌 Chci vidět</span>' : '') + '</div>' +
+      '<div class="p">' + h(r.plot || 'Popis není k dispozici.') + '</div>' +
+      ((r.d || []).length || (r.a || []).length ? '<div class="pp">' + ((r.d || []).length ? '<b>Režie</b> ' + h(r.d.join(', ')) + '<br>' : '') +
+        ((r.a || []).length ? '<b>Hrají</b> ' + h(r.a.join(', ')) : '') + '</div>' : '') +
+      (seq ? '<div class="pp tvseq">' + seq + '</div>' : '') +
+      '<div class="bt"><button class="pl">' + (IDS[id] ? '▶ Přehrát ve Stremiu' : 'Ve Stremiu nenalezeno') + '</button>' +
+      '<button class="tr">▶ Trailer</button></div></div>';
+    D.querySelectorAll('.tvseq a').forEach(function (x) { x.removeAttribute('href'); });
+    D.querySelector('.pl').onclick = function (e) { e.stopPropagation(); play(id); };
+    D.querySelector('.tr').onclick = function (e) {
+      e.stopPropagation();
+      TV.open('https://www.youtube.com/results?search_query=' + encodeURIComponent((r.ot || r.t) + ' ' + r.y + ' trailer'));
+    };
+    document.body.appendChild(D);
+    D.querySelector('.pl').focus();
+  }
+  function closeDetail() {
+    if (!D) return false;
+    D.remove(); D = null;
+    if (back && document.contains(back)) back.focus({ preventScroll: true });
+    return true;
+  }
+  // OK on a card or tile opens the detail (inner links/buttons are not reachable by the remote any more).
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || D) return;
+    var a = document.activeElement;
+    if (a && (a.matches('article.card') || a.matches('a.tile'))) { e.preventDefault(); e.stopPropagation(); openDetail(a); }
+  }, true);
 
   // Links: a ČSFD film plays in Stremio; other links (trailers) open outside; never navigate the page away.
   document.addEventListener('click', function (e) {
+    if (D && D.contains(e.target)) return;
     var a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
+    if (a.matches('a.tile')) { e.preventDefault(); e.stopPropagation(); openDetail(a); return; }
     var href = a.getAttribute('href') || '';
     if (href.charAt(0) === '#' || href === '' || href.indexOf('javascript:') === 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -70,10 +155,14 @@
     var s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none';
   }
   function focusables() {
+    if (D) return Array.prototype.filter.call(D.querySelectorAll('button'), visible);
     var drawer = document.getElementById('drawer');
     var scope = drawer && !drawer.hidden ? drawer : document;
     return Array.prototype.filter.call(scope.querySelectorAll(
-      'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])'), visible);
+      'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])'), function (el) {
+        if (scope === document && el.parentElement && el.parentElement.closest('article.card,a.tile')) return false;
+        return visible(el);
+      });
   }
   function move(dx, dy) {
     var a = document.activeElement, list = focusables();
@@ -95,16 +184,18 @@
       if (score < bs) { bs = score; best = el; }
     });
     if (best) { go(best); return true; }
+    if (D) { var rr = D.querySelector('.r'); if (dy && rr) rr.scrollBy(0, dy * 200); return true; }
     if (dy) { window.scrollBy(0, dy * window.innerHeight * 0.6); return true; }
     return false;
   }
   function go(el) {
     el.focus({ preventScroll: true });
-    var r = el.getBoundingClientRect(), top = 90;
-    if (r.top < top || r.bottom > window.innerHeight - 20) {
-      var card = el.closest('.card') || el;
-      card.scrollIntoView({ block: card.offsetHeight < window.innerHeight * 0.8 ? 'center' : 'start' });
-    }
+    if (D) return;
+    var bar = document.querySelector('.top'), top = bar ? bar.getBoundingClientRect().bottom + 12 : 90;
+    var r = el.getBoundingClientRect(), bottom = window.innerHeight - 12;
+    if (el.closest('.top')) return;
+    if (r.top < top) window.scrollBy(0, r.top - top);
+    else if (r.bottom > bottom) window.scrollBy(0, Math.min(r.bottom - bottom, r.top - top));
   }
   document.addEventListener('keydown', function (e) {
     var d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
@@ -117,6 +208,7 @@
 
   // Back: close the filter drawer, an open plot or the series filter first; else leave the app.
   window.tvBack = function () {
+    if (closeDetail()) return true;
     var dr = document.getElementById('drawer');
     if (dr && !dr.hidden) { try { openF(false); } catch (e) { dr.hidden = true; } return true; }
     try { if (st.ser) { st.ser = null; render(); return true; } } catch (e) {}
