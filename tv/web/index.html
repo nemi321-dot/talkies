@@ -340,7 +340,12 @@ html.tv{--tvcol:262px;--tvgap:46px;--tvbar:31vh}
 .tv .grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:34px var(--tvgap);padding:6px 10px 0}
 .tv .tvt{gap:10px;border-radius:16px}
 .tv .tvt .pw{width:100%;height:auto;aspect-ratio:360/510;border-radius:14px;box-shadow:none;transition:none}
-.tv .tvt:focus .pw{transform:scale(1.06);box-shadow:none;outline:5px solid #ffd400;outline-offset:0;will-change:transform}
+.tv .tvt:focus .pw{box-shadow:none;outline:5px solid #ffd400;outline-offset:0}
+.tv .tvt .pw{border-radius:0}
+.tv .tvt{contain:layout style}
+.tv .colp,.tv .panel,.tv .rowh+.strip{contain:layout paint}
+.tv .tvbar{background:#07080b}
+.tv *{text-shadow:none!important}
 .tv .top,.tv .tvbar,.tv .sug{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .tv .top{background:var(--bg)}
 html.tv{scroll-behavior:auto!important}
@@ -1196,5 +1201,5 @@ if(TVM){
 }
 renderTabs();buildFilters();render();renderFresh();
 </script>
-<script>addEventListener("load",()=>setTimeout(async()=>{const v=1796643518;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
+<script>addEventListener("load",()=>setTimeout(async()=>{const v=1796652190;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
 </html>
