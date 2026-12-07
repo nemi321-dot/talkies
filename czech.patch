@@ -687,7 +687,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..5753e37 100644
+index a7425a2..ab5234e 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -1849,7 +1849,7 @@ index a7425a2..5753e37 100644
          for (Updates.Item it : list) {
              String label = it.title.isEmpty() ? it.text : it.title;
              addRow(label, it.title.isEmpty() ? null : shorten(it.text, 34), () -> {
-@@ -2066,29 +2130,27 @@ public class HomeActivity extends Activity {
+@@ -2066,29 +2130,30 @@ public class HomeActivity extends Activity {
  
      // Ported from tv-vibehack's launcher (pr/control-center, MIT); see THIRD_PARTY_NOTICES.md.
      private void openControlCenter() {
@@ -1864,6 +1864,9 @@ index a7425a2..5753e37 100644
          }, true);
 -        addRow("Turn off now", null, () -> { if (!Sleep.now()) needsTurnOffSetup(); }, false);
 +        addRow("Vypnout TV", null, () -> { if (!Sleep.now()) needsTurnOffSetup(); }, false);
++        addRow("Restartovat", null, () -> {
++            if (!SleepService.powerMenu()) needsTurnOffSetup();  // opens the system menu with Restart
++        }, false);
          final View[] mem = new View[1];
 -        mem[0] = addRow("Free up memory", availableMb() + " MB free", () -> freeMemory(mem[0]), true);
 -        addRow("Network", networkName(), () -> start(new Intent(Settings.ACTION_WIFI_SETTINGS)), false);
@@ -1888,7 +1891,7 @@ index a7425a2..5753e37 100644
              prefs.edit().putInt("appearance", mode).apply();
              setStatus(look[0], APPEARANCE[mode]);
              day = isDayNow();
-@@ -2100,55 +2162,54 @@ public class HomeActivity extends Activity {
+@@ -2100,55 +2165,54 @@ public class HomeActivity extends Activity {
              focusMenu(menuIdx);
          }, true);
          final View[] fy = new View[1];
@@ -1962,7 +1965,7 @@ index a7425a2..5753e37 100644
          TextView nt = notice.findViewById(R.id.input_label);
          nt.setSingleLine(false);
          nt.setMaxLines(3);
-@@ -2170,7 +2231,7 @@ public class HomeActivity extends Activity {
+@@ -2170,7 +2234,7 @@ public class HomeActivity extends Activity {
      }
  
      private void fillChannelsMenu() {
@@ -1971,7 +1974,7 @@ index a7425a2..5753e37 100644
          menuMode = MENU_CHANNELS;
          for (Channels.Channel ch : editList) {
              final Channels.Channel c = ch;
-@@ -2188,9 +2249,9 @@ public class HomeActivity extends Activity {
+@@ -2188,9 +2252,9 @@ public class HomeActivity extends Activity {
          boolean first = true;
          for (int i = 0; i < editList.size() && i < menuItems.size(); i++) {
              Channels.Channel ch = editList.get(i);
@@ -1983,7 +1986,7 @@ index a7425a2..5753e37 100644
              setStatus(menuItems.get(i), status);
          }
      }
-@@ -2201,7 +2262,7 @@ public class HomeActivity extends Activity {
+@@ -2201,7 +2265,7 @@ public class HomeActivity extends Activity {
          menuMoving = true;
          beforeEdit = new ArrayList<>(editList);
          channelStatuses();
@@ -1992,7 +1995,7 @@ index a7425a2..5753e37 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -2251,13 +2312,13 @@ public class HomeActivity extends Activity {
+@@ -2251,13 +2315,13 @@ public class HomeActivity extends Activity {
  
      private String sleepStatus() {
          int left = Sleep.minutesLeft(this);
@@ -2009,7 +2012,7 @@ index a7425a2..5753e37 100644
          closeMenu();
          Intent i = new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.oemlink.AccessibilitySettingsActivity");
          if (pm.resolveActivity(i, 0) == null) i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-@@ -2286,7 +2347,7 @@ public class HomeActivity extends Activity {
+@@ -2286,7 +2350,7 @@ public class HomeActivity extends Activity {
      private void freeMemory(View row) {
          ActivityManager am = getSystemService(ActivityManager.class);
          long before = availableMb();
@@ -2018,7 +2021,7 @@ index a7425a2..5753e37 100644
          for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
              if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
              if (ai.packageName.equals(getPackageName())) continue;
-@@ -2294,7 +2355,7 @@ public class HomeActivity extends Activity {
+@@ -2294,7 +2358,7 @@ public class HomeActivity extends Activity {
          }
          row.postDelayed(() -> {
              long after = availableMb();
@@ -2027,7 +2030,7 @@ index a7425a2..5753e37 100644
          }, 800);
      }
  
-@@ -2304,7 +2365,7 @@ public class HomeActivity extends Activity {
+@@ -2304,7 +2368,7 @@ public class HomeActivity extends Activity {
          boolean online = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                  || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
          icons[P_WIFI].setAlpha(online ? 1f : 0.45f);
@@ -2036,7 +2039,7 @@ index a7425a2..5753e37 100644
      }
  
      /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop. */
-@@ -2326,15 +2387,19 @@ public class HomeActivity extends Activity {
+@@ -2326,15 +2390,19 @@ public class HomeActivity extends Activity {
              updateAmbient();
              return;
          }
@@ -2065,7 +2068,7 @@ index a7425a2..5753e37 100644
      }
  
      // ---------------------------------------------------------------- lifecycle
-@@ -2372,23 +2437,16 @@ public class HomeActivity extends Activity {
+@@ -2372,23 +2440,16 @@ public class HomeActivity extends Activity {
          weatherLine = weather.cached();
          updateInfo();
          refreshOnline();
@@ -2095,7 +2098,7 @@ index a7425a2..5753e37 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,8 +2473,8 @@ public class HomeActivity extends Activity {
+@@ -2415,8 +2476,8 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
@@ -2105,7 +2108,7 @@ index a7425a2..5753e37 100644
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
      }
-@@ -2426,10 +2484,12 @@ public class HomeActivity extends Activity {
+@@ -2426,10 +2487,12 @@ public class HomeActivity extends Activity {
          super.onPause();
          SleepService.learn(null);
          inFront = false;
@@ -2119,7 +2122,7 @@ index a7425a2..5753e37 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +2498,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +2501,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -2134,7 +2137,7 @@ index a7425a2..5753e37 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2512,50 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2515,50 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -2513,7 +2516,7 @@ index 50ece24..c122c48 100644
      }
  
 diff --git a/app/src/main/java/com/techpp/glass/SleepService.java b/app/src/main/java/com/techpp/glass/SleepService.java
-index f1434b9..19347ff 100644
+index f1434b9..4b18af4 100644
 --- a/app/src/main/java/com/techpp/glass/SleepService.java
 +++ b/app/src/main/java/com/techpp/glass/SleepService.java
 @@ -4,10 +4,14 @@ package com.techpp.glass;
@@ -2571,8 +2574,15 @@ index f1434b9..19347ff 100644
      private static final String ASSISTANT = "com.google.android.katniss";
      /** The built-in launchers' home screens (package/class), found at start. */
      private final java.util.Set<String> stockHomes = new java.util.HashSet<>();
-@@ -68,18 +62,17 @@ public class SleepService extends AccessibilityService {
-         return running != null && running.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+@@ -64,22 +58,26 @@ public class SleepService extends AccessibilityService {
+ 
+     static boolean isRunning() { return running != null; }
+ 
+-    static boolean lock() {
+-        return running != null && running.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
++    /** The system power menu (Restart / Turn off); needs the accessibility service. */
++    static boolean powerMenu() {
++        return running != null && running.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
      }
  
 -    /** Types {@code text} into JioHotstar's search box once it shows up. False if the service is off. */
@@ -2581,8 +2591,10 @@ index f1434b9..19347ff 100644
 -        pendingSearch = text;
 -        pendingUntil = SystemClock.uptimeMillis() + SEARCH_WAIT_MS;
 -        return true;
--    }
--
++    static boolean lock() {
++        return running != null && running.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+     }
+ 
      @Override protected void onServiceConnected() {
          running = this;
          findStockHomes();
@@ -2597,7 +2609,7 @@ index f1434b9..19347ff 100644
          // After a restart the Google TV home screen is up before this service binds: take over once.
          if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS) openHome();
      }
-@@ -148,7 +141,7 @@ public class SleepService extends AccessibilityService {
+@@ -148,7 +146,7 @@ public class SleepService extends AccessibilityService {
              warningText.setTypeface(getResources().getFont(R.font.outfit));
              warningText.setFontVariationSettings("'wght' 600");
              TextView hint = new TextView(this);
@@ -2606,7 +2618,7 @@ index f1434b9..19347ff 100644
              hint.setTextColor(0xFFA1A1A6);
              hint.setTextSize(14);
              hint.setTypeface(getResources().getFont(R.font.outfit));
-@@ -179,7 +172,7 @@ public class SleepService extends AccessibilityService {
+@@ -179,7 +177,7 @@ public class SleepService extends AccessibilityService {
              Sleep.fire(this);
              return;
          }
@@ -2615,7 +2627,7 @@ index f1434b9..19347ff 100644
          main.postDelayed(tick, Math.max(50, left % 1000 == 0 ? 1000 : left % 1000));
      }
  
-@@ -197,8 +190,8 @@ public class SleepService extends AccessibilityService {
+@@ -197,8 +195,8 @@ public class SleepService extends AccessibilityService {
  
      /**
       * System apps that can be the home screen, other than Talkies and the boot-time fallbacks (negative priority):
@@ -2626,7 +2638,7 @@ index f1434b9..19347ff 100644
       */
      private void findStockHomes() {
          stockHomes.clear();
-@@ -213,7 +206,6 @@ public class SleepService extends AccessibilityService {
+@@ -213,7 +211,6 @@ public class SleepService extends AccessibilityService {
              stockPackages.add(ai.packageName);
          }
          java.util.Set<String> watched = new java.util.HashSet<>(stockPackages);
@@ -2634,7 +2646,7 @@ index f1434b9..19347ff 100644
          watched.add(ASSISTANT);
          android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
          if (info != null) {
-@@ -236,10 +228,66 @@ public class SleepService extends AccessibilityService {
+@@ -236,10 +233,66 @@ public class SleepService extends AccessibilityService {
          }
      }
  
@@ -2701,7 +2713,7 @@ index f1434b9..19347ff 100644
          running = null;
          return super.onUnbind(intent);
      }
-@@ -257,19 +305,6 @@ public class SleepService extends AccessibilityService {
+@@ -257,19 +310,6 @@ public class SleepService extends AccessibilityService {
                  else assistantAt = SystemClock.elapsedRealtime();  // browsing the results: keep them
              }
          }
@@ -2774,7 +2786,7 @@ index d1eca59..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/Trending.java b/app/src/main/java/com/techpp/glass/Trending.java
-index f90fdbc..5da0b20 100644
+index f90fdbc..a9bdacc 100644
 --- a/app/src/main/java/com/techpp/glass/Trending.java
 +++ b/app/src/main/java/com/techpp/glass/Trending.java
 @@ -21,76 +21,109 @@ import java.net.HttpURLConnection;
@@ -3077,7 +3089,7 @@ index f90fdbc..5da0b20 100644
          prefs.edit().putLong("try_at", now).apply();
          running = true;
          worker.execute(() -> {
-@@ -213,244 +284,708 @@ final class Trending {
+@@ -213,244 +284,710 @@ final class Trending {
      private void fetch(String key) throws Exception {
          if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
          long started = System.currentTimeMillis();
@@ -3311,7 +3323,7 @@ index f90fdbc..5da0b20 100644
 +        if (sc != null) for (java.util.Iterator<String> it = sc.keys(); it.hasNext(); ) {
 +            String k = it.next();
 +            JSONArray a = sc.optJSONArray(k);
-+            if (a != null) score.put(k, new int[]{a.optInt(0, -1), a.optInt(1, 0)});
++            if (a != null) score.put(k, new int[]{a.optInt(0, -1), a.optInt(1, 0), a.optInt(2, 0)});  // [tip %, my stars, estimated stars × 10]
 +        }
 +        csfdScore = score;
 +        String[][] tabs = {{TIPS, "tips"}, {WANT, "want"}, {REWATCH, "rewatch"}};
@@ -3898,6 +3910,8 @@ index f90fdbc..5da0b20 100644
 +        if (!p.rating.isEmpty()) m.append(" · ").append(p.rating);
 +        int[] c = p.imdb == null ? null : csfdScore.get(p.imdb);
 +        if (c != null && c[1] > 0) m.append(" · Moje \u2605").append(c[1]);
++        else if (c != null && c.length > 2 && c[2] > 0)
++            m.append(" · \u2248 ").append(c[2] / 10).append(',').append(c[2] % 10).append('\u2605');  // ≈ 4,2★
 +        else if (c != null && c[0] >= 0) m.append(" · Tip ").append(c[0]).append(" %");
 +        return m.toString();
 +    }
@@ -3978,7 +3992,7 @@ index f90fdbc..5da0b20 100644
      }
  
      private void save(List<Pick> picks) throws Exception {
-@@ -458,9 +993,10 @@ final class Trending {
+@@ -458,9 +995,10 @@ final class Trending {
          JSONArray a = new JSONArray();
          Set<String> keep = new HashSet<>();
          for (Pick p : picks) {
@@ -3992,7 +4006,7 @@ index f90fdbc..5da0b20 100644
              keep.add(p.image.getName());
              if (p.poster != null) keep.add(p.poster.getName());
          }
-@@ -479,25 +1015,27 @@ final class Trending {
+@@ -479,25 +1017,27 @@ final class Trending {
          }
      }
  
@@ -4030,7 +4044,7 @@ index f90fdbc..5da0b20 100644
              try (InputStream in = c.getInputStream()) {
                  return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
              }
-@@ -510,15 +1048,22 @@ final class Trending {
+@@ -510,15 +1050,22 @@ final class Trending {
      }
  
      private static void download(String url, File to) throws IOException {
@@ -4725,7 +4739,7 @@ index 0000000..ab06183
 +})();
 diff --git a/tip/src/main/java/cz/filmovytip/tv/MainActivity.java b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 new file mode 100644
-index 0000000..7d445f1
+index 0000000..4c0c512
 --- /dev/null
 +++ b/tip/src/main/java/cz/filmovytip/tv/MainActivity.java
 @@ -0,0 +1,264 @@
