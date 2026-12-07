@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Filmový tip</title>
+<script>if((location.hostname==='localhost'&&!location.port)||/[?&]tv=1/.test(location.search))document.documentElement.classList.add('tv')</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -220,6 +221,69 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{col
   .askrow{flex-direction:column}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+/* ---------- search suggestions (both modes) ---------- */
+.sug{position:absolute;left:0;right:0;top:100%;background:var(--surface);border-bottom:1px solid var(--line);box-shadow:var(--shadow);padding:12px 16px 14px;z-index:35}
+.sug .sh{font-size:13px;color:var(--muted);margin-bottom:8px}
+.sug .strip{grid-auto-columns:112px}
+.top{position:sticky}
+/* ---------- TV mode (projector, remote control): html.tv ---------- */
+html.tv{scroll-behavior:auto;color-scheme:dark}
+.tv body{font:22px/1.45 var(--body);background:#0b0d12}
+.tv .gut{padding-left:48px;padding-right:48px}
+.tv .logo,.tv #sort,.tv #openf,.tv #syncst,.tv #fresh,.tv #localonly,.tv .head h1,.tv #active,.tv .drawer,.tv .scrim{display:none!important}
+.tv .bar{padding-block:14px 6px;gap:0}
+.tv .tools{display:none}
+.tv .tabs{flex-basis:100%;gap:6px}
+.tv .tab{font-size:24px;padding:10px 20px;border-radius:12px}
+.tv :focus{outline:4px solid #ffd400!important;outline-offset:3px}
+.tv .tab:focus{outline-offset:-4px}
+.tvf{display:flex;gap:12px;align-items:center;padding:6px 0 14px;flex-wrap:nowrap}
+.tvf button{background:var(--surface2);border:2px solid transparent;border-radius:999px;padding:8px 20px;font-size:21px;color:var(--text);white-space:nowrap;cursor:pointer}
+.tvf button.on{background:var(--accentSoft);border-color:var(--accent)}
+.tvf .sp{flex:1}
+.tvf input{font:21px var(--body);background:var(--surface2);color:var(--text);border:2px solid var(--line);border-radius:12px;padding:8px 16px;width:420px}
+.tv .head{margin:6px 0 10px}.tv .head .sub{font-size:20px}
+.tv main{padding-bottom:calc(27vh + 40px)}
+.tv .grid{grid-template-columns:repeat(7,1fr);gap:30px 24px}
+.tvt{display:grid;gap:6px;min-width:0;cursor:pointer;border-radius:12px;outline-offset:6px!important}
+.tvt .pw{position:relative;aspect-ratio:360/510;border-radius:10px;overflow:hidden;background:var(--surface2)}
+.tvt img{width:100%;height:100%;object-fit:cover;display:block}
+.tvt .tt{font:600 28px/1.2 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tvt .tm{display:flex;gap:8px;align-items:center;font-size:20px;color:var(--muted);flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+.tvt .tp{font:700 20px/1 var(--display);padding:5px 9px;border-radius:7px;color:#fff}
+.tvt:focus .pw{box-shadow:0 0 0 4px #ffd400}
+.tvt:focus{outline:none!important}
+.tvt:focus .tt{color:#ffd400}
+.tv .strip{grid-auto-columns:220px;gap:24px;padding:8px 6px 10px;scroll-snap-type:none;scrollbar-width:none}
+.tv .panel .strip{grid-auto-columns:200px}
+.tv .rowh h2,.tv .panel h2{font-size:30px}.tv .rowh span,.tv .note{font-size:20px}
+.tv .panel{font-size:22px}
+.tv .chip,.tv .btn{font-size:21px;padding:8px 18px}
+.tv .hb span,.tv .hb em,.tv .dl,.tv .kpis{font-size:21px}
+.tvbar{position:fixed;left:0;right:0;bottom:0;height:27vh;z-index:50;background:linear-gradient(to top,#07080b 80%,rgba(7,8,11,.92));border-top:2px solid #262b36;padding:22px 48px;display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:40px}
+.tvbar>div:first-child{overflow:hidden}
+.tvbar h3{margin:0;font:700 36px/1.15 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tvbar .m{font-size:21px;color:var(--muted);margin:4px 0 10px}
+.tvbar .sc{display:flex;gap:14px;align-items:center;margin-bottom:10px;font-size:22px}
+.tvbar .sc b{font:700 26px/1 var(--display);padding:6px 12px;border-radius:8px;color:#fff}
+.tvbar .pp{font-size:20px;color:#c6ccd8;line-height:1.4}
+.tvbar .pp span{color:var(--muted)}
+.tvbar .seqn{font-size:20px;color:var(--warn);margin-top:6px}
+.tvbar .pl{font-size:21px;line-height:1.42;overflow:hidden;color:#e3e6ee}
+.tvbig{display:grid;grid-template-columns:400px 1fr;gap:48px;align-items:start;background:var(--surface);border-radius:18px;padding:36px;margin-top:8px}
+.tvbig .pw{aspect-ratio:360/510;border-radius:12px;overflow:hidden;background:var(--surface2);display:grid;place-items:center;font:700 160px var(--display);color:var(--muted)}
+.tvbig .pw img{width:100%;height:100%;object-fit:cover}
+.tvbig h2{margin:0 0 6px;font:700 44px/1.1 var(--display)}
+.tvbig .m{color:var(--muted);font-size:22px;margin-bottom:12px}
+.tvbig .pl{font-size:22px;line-height:1.5;margin:14px 0}
+.tvbig .acts{display:flex;gap:18px;margin-top:22px}
+.tvbig .acts button{font:600 26px var(--display);padding:16px 30px;border-radius:14px;border:2px solid var(--line);background:var(--surface2);color:var(--text);cursor:pointer}
+.tvbig .acts button.pri{background:var(--accent);border-color:var(--accent)}
+.tvbig .why{font-size:21px;color:var(--warn);margin-bottom:10px}
+.tv .sug{padding:16px 48px 22px;background:#11141b}
+.tv .sug .sh{font-size:20px}
+.tv .sug .strip{grid-auto-columns:236px}
+.tvtoast{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:#222833;color:#fff;font-size:24px;padding:14px 28px;border-radius:14px;z-index:99;box-shadow:var(--shadow)}
 </style>
 </head>
 <body>
@@ -266,7 +330,7 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{col
     <div class="dsec"><h3>Další</h3>
       <label class="range">Min. tip <input type="range" id="minp" min="40" max="90" step="1" value="50"><b id="minpv">50 %</b></label>
       <label class="range">Min. hodnocení na ČSFD
-        <select id="minn"><option value="0">vše</option><option value="1000" selected>1 000+</option><option value="3000">3 000+</option><option value="10000">10 000+</option></select></label>
+        <select id="minn"><option value="0">vše</option><option value="500" selected>500+</option><option value="1000">1 000+</option><option value="3000">3 000+</option><option value="10000">10 000+</option></select></label>
       <label class="check"><input type="checkbox" id="noseq"> skrýt pokračování, kde jsem neviděl předchozí díl</label>
       <label class="check"><input type="checkbox" id="showseen"> zobrazit i „už jsem viděl“</label>
       <div class="row" id="localonly" hidden><button class="btn" id="recalc">↻ Přepočítat</button><button class="btn" id="fbexp">Export 👍/👎</button></div>
@@ -275,7 +339,7 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{col
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796475473"></script>
+<script src="data.js?v=1796635046"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -305,7 +369,7 @@ const MOODS = [
 const DOM = ['Česko','Československo','Slovensko'];
 const isDom = r => r.c.some(c=>DOM.includes(c));
 const TABS = [['tipy','Tipy'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🏆 Sbírky'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
-const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:'all', noseq:false, periods:new Set(), type:'film', genres:new Map(), q:'', sort:'pct', minp:50, minn:1000, showseen:false, limit:60, ser:null, nsrc:'all', sorig:'usa'};
+const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:'all', noseq:false, periods:new Set(), type:'film', genres:new Map(), q:'', sort:'pct', minp:50, minn:500, showseen:false, limit:60, ser:null, nsrc:'all', sorig:'usa'};
 const HOSTED = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 let seen = new Set(store.get('seen',[]));
 let fb = store.get('fb',{});
@@ -431,7 +495,7 @@ function activeList(){const a=[];
   if(st.csfd!=='all')a.push([st.csfd==='red'?'ČSFD 70 %+':'ČSFD pod 70 %',()=>st.csfd='all']);
   [...st.genres].forEach(([g,v])=>a.push([(v===-1?'bez: ':'')+g,()=>st.genres.delete(g)]));
   if(st.minp!==50)a.push(['tip '+st.minp+' %+',()=>{st.minp=50;$('#minp').value=50;$('#minpv').textContent='50 %'}]);
-  if(st.minn!==1000)a.push([st.minn?st.minn.toLocaleString('cs-CZ')+'+ hodnocení':'i málo hodnocené',()=>{st.minn=1000;$('#minn').value='1000'}]);
+  if(st.minn!==500)a.push([st.minn?st.minn.toLocaleString('cs-CZ')+'+ hodnocení':'i málo hodnocené',()=>{st.minn=500;$('#minn').value='500'}]);
   if(st.noseq)a.push(['bez rozjetých sérií',()=>{st.noseq=false;$('#noseq').checked=false}]);
   if(st.ser)a.push(['série: '+st.serT,()=>st.ser=null]);
   if(st.showseen)a.push(['i viděné',()=>{st.showseen=false;$('#showseen').checked=false}]);
@@ -440,8 +504,8 @@ function renderActive(){const box=$('#active');box.innerHTML='';const a=st.tab==
   $('#fcount').hidden=!a.length;$('#fcount').textContent=a.length;
   a.forEach(([l,off])=>{const p=document.createElement('span');p.className='pill';p.innerHTML=esc(l)+'<button aria-label="Zrušit">×</button>';p.querySelector('button').onclick=()=>{off();upd()};box.append(p)});
   if(a.length>1){const c=document.createElement('button');c.className='clear';c.textContent='Vymazat vše';c.onclick=resetFilters;box.append(c)}}
-function resetFilters(){Object.assign(st,{ser:null,csfd:'all',noanim:false,docs:false,mood:null,origin:'all',noseq:false,type:'film',minp:50,minn:1000,showseen:false});st.periods.clear();st.genres.clear();
-  $('#minp').value=50;$('#minpv').textContent='50 %';$('#minn').value='1000';$('#noseq').checked=false;$('#showseen').checked=false;upd()}
+function resetFilters(){Object.assign(st,{ser:null,csfd:'all',noanim:false,docs:false,mood:null,origin:'all',noseq:false,type:'film',minp:50,minn:500,showseen:false});st.periods.clear();st.genres.clear();
+  $('#minp').value=50;$('#minpv').textContent='50 %';$('#minn').value='500';$('#noseq').checked=false;$('#showseen').checked=false;upd()}
 function upd(){st.limit=60;buildFilters();render()}
 function openF(o){$('#drawer').hidden=!o;$('#scrim').hidden=!o;if(o)$('#closef').focus()}
 
@@ -833,6 +897,132 @@ if(!HOSTED){$('#localonly').hidden=false;
 }
 const h0=(location.hash||'').slice(1);if(TABS.some(t=>t[0]===h0))st.tab=h0;
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==st.tab){st.tab=h;renderTabs();render()}});
+/* ---------- search suggestions (both modes) + TV mode (projector) ---------- */
+const TVM=document.documentElement.classList.contains('tv');
+const RWID=new Map((window.REWATCH||[]).map(r=>[r.id,r]));
+const TVO=new Map();const recOf=o=>RID.get(o.id)||RWID.get(o.id)||TVO.get(o.id)||o;
+const nrm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const SIDX=[...RECS.filter(r=>r.spec!=='season'),...(window.REWATCH||[]).filter(r=>!RID.has(r.id))].map(r=>[r,nrm(r.t),nrm(r.ot),nrm((r.d||[]).join(' ')+' '+(r.a||[]).join(' '))]);
+function suggest(q){q=nrm(q).trim();if(q.length<2)return [];const out=[];
+  for(const [r,t,o,p] of SIDX){let s=0;
+    if(t.startsWith(q)||o.startsWith(q))s=4;else if((' '+t).includes(' '+q)||(' '+o).includes(' '+q))s=3;else if(q.length>=3&&(' '+p).includes(' '+q))s=2.5;else if(t.includes(q)||o.includes(q))s=2;
+    if(s)out.push([s,r])}
+  return out.sort((a,b)=>b[0]-a[0]||(b[1].n||0)-(a[1].n||0)).slice(0,14).map(x=>x[1])}
+const sugBox=document.createElement('div');sugBox.className='sug';sugBox.id='sug';sugBox.hidden=true;$('.top').append(sugBox);
+function sugBadge(r){return RID.has(r.id)&&r.mine==null?`<span class="tp" style="background:${col(P(r))}">${P(r)} %</span>`:r.s!=null||r.mine!=null?`${stars(r.s??r.mine)} · `:''}
+function showSug(){const v=$('#q').value;const L=suggest(v);if(!L.length){sugBox.hidden=true;return}
+  sugBox.innerHTML=`<div class="sh">${L.length===14?'Prvních 14':L.length} · „${esc(v.trim())}“ ve všech tipech i v tom, co jsi viděl</div><div class="strip"></div>`;
+  const s=sugBox.querySelector('.strip');L.forEach(r=>s.append(TVM?tvTile(r):xtile(r,sugBadge(r))));sugBox.hidden=false}
+$('#q').addEventListener('input',()=>{clearTimeout(window.__sq);window.__sq=setTimeout(showSug,120)});
+$('#q').addEventListener('focus',()=>{if($('#q').value.trim().length>=2)showSug()});
+document.addEventListener('click',e=>{if(!TVM&&!e.target.closest('#sug,#q'))sugBox.hidden=true});
+document.addEventListener('keydown',e=>{if(!TVM&&e.key==='Escape')sugBox.hidden=true});
+
+/* --- TV mode --- */
+const big=p=>{p=String(p||'');if(p.startsWith('//'))p='https:'+p;return p.replace(/\/w\d+h\d+\//,'/w360h510/')};
+function toast(t){if(window.TV&&TV.toast){TV.toast(t);return}let d=$('.tvtoast');if(!d){d=document.createElement('div');d.className='tvtoast';document.body.append(d)}d.textContent=t;d.hidden=false;clearTimeout(d._t);d._t=setTimeout(()=>d.hidden=true,2600)}
+function tvPlay(id){const v=(window.TV_IDS||{})[id];if(!v){toast('Tenhle titul ve Stremiu nenajdu');return}
+  const [k,imdb]=v.split(':');const kind=k==='s'?'series':'movie';if(window.TV&&TV.play)TV.play(kind,imdb);else toast('▶ Stremio: '+kind+' '+imdb)}
+function tvTrailer(o){const r=recOf(o);const u='https://www.youtube.com/results?search_query='+encodeURIComponent((r.ot||r.t||o.t)+' '+(r.y||o.y||'')+' trailer');
+  if(window.TV&&TV.open)TV.open(u);else window.open(u,'_blank','noopener')}
+function tvPct(r,o){return RID.has(r.id)&&r.mine==null&&r.pct!=null?P(r):(o&&o.pct!=null?o.pct:null)}
+function tvTile(o,badge){if(!TVO.has(o.id))TVO.set(o.id,o);const r=recOf(o);const d=document.createElement('div');d.className='tvt';d.tabIndex=0;d.dataset.id=o.id;
+  const pc=tvPct(r,o),cs=r.r??o.r,my=r.s??(r.mine!=null?r.mine:null);
+  d.innerHTML=`<div class="pw"><img loading="lazy" src="${esc(big(o.p||r.p))}" alt="" onerror="this.style.visibility='hidden'"></div><div class="tt">${esc(r.t||o.t)}</div>
+    <div class="tm">${pc!=null?`<span class="tp" style="background:${col(pc)}">${pc} %</span>`:my!=null?`<span style="color:var(--warn)">${stars(my)}</span>`:''}${badge&&/\d+ (rok|roky|let)/.test(badge)?badge.replace(/<[^>]+>/g,' '):''}<span>${esc(r.y||o.y||'')}</span>${cs!=null?`<span>ČSFD ${Math.floor(cs)} %</span>`:''}</div>`;
+  d.onclick=()=>tvPlay(o.id);return d}
+const tvBar=document.createElement('div');tvBar.className='tvbar';tvBar.hidden=true;
+function tvInfo(id){const r=recOf({id});if(!r||!r.t){tvBar.hidden=true;return}
+  const pc=tvPct(r),c=(r.c||[]).slice(0,3).join(' / '),u=r.prev?unseenPrev(r):[];
+  tvBar.innerHTML=`<div><h3>${esc(r.t)}</h3><div class="m">${[r.y,c,r.len?r.len+' min':''].filter(Boolean).map(esc).join(' · ')}${(r.g||[]).length?' · '+esc(r.g.slice(0,3).join(', ')):''}</div>
+    <div class="sc">${pc!=null?`<b style="background:${col(pc)}">Tip ${pc} %</b>`:r.s!=null?`<span style="color:var(--warn)">tvoje ${stars(r.s)}</span>`:''}${r.r!=null?`<b style="background:${csfdCol(r.r)}">ČSFD ${Math.floor(r.r)} %</b>`:''}</div>
+    <div class="pp">${(r.d||[]).length?'<span>Režie</span> '+esc(r.d.join(', ')):''}${(r.a||[]).length?'<br><span>Hrají</span> '+esc(r.a.slice(0,4).join(', ')):''}</div>
+    ${u.length?`<div class="seqn">Nejdřív: ${u.map(p=>esc(p[0])+' ('+p[1]+')').join(', ')}</div>`:''}</div>
+    <div class="pl">${esc(r.plot||'')}</div>`;
+  tvBar.hidden=false;const pl=tvBar.querySelector('.pl');clearInterval(tvBar._s);
+  if(pl.scrollHeight>pl.clientHeight+4){let w=0;tvBar._s=setInterval(()=>{if(++w<40)return;pl.scrollTop+=1;if(pl.scrollTop+pl.clientHeight>=pl.scrollHeight){clearInterval(tvBar._s)}},60)}}
+if(TVM){
+  HEAD.vyber=['Vyber za mě','slepý tip, nebo film mimo tvoji bublinu'];
+  document.body.append(tvBar);delete document.documentElement.dataset.theme;
+  // filter row + search under the tabs
+  const TF={len:false,g:0,from:0};const YF=[[0,'Od roku: vše'],[2000,'2000+'],[2015,'2015+'],[2021,'2021+']];
+  const GEN=count('g').filter(x=>x[1]>=40&&!NONFIC.includes(x[0])).slice(0,14).map(x=>x[0]);
+  const tvf=document.createElement('div');tvf.className='tvf';tvf.id='tvf';$('.top .gut').append(tvf);tvf.append($('#q'));
+  $('#q').placeholder='Hledat… (2 písmena stačí)';
+  function renderTvf(){const q=$('#q');[...tvf.children].forEach(x=>{if(x!==q)x.remove()});
+    if(st.tab==='tipy'){const mk=(l,on,fn)=>{const b=document.createElement('button');b.textContent=l;b.className=on?'on':'';b.onclick=()=>{fn();st.limit=60;render()};tvf.insertBefore(b,q)};
+      [['film','Filmy'],['serial','Seriály'],['all','Vše']].forEach(([k,l])=>mk(l,st.type===k,()=>st.type=k));
+      mk('Do 2 h',TF.len,()=>TF.len=!TF.len);
+      mk(TF.g?'Žánr: '+GEN[TF.g-1]:'Žánr: vše',!!TF.g,()=>{TF.g=(TF.g+1)%(GEN.length+1);st.genres.clear();if(TF.g)st.genres.set(GEN[TF.g-1],1)});
+      const yi=YF.findIndex(x=>x[0]===TF.from);mk(YF[yi][1],!!TF.from,()=>{TF.from=YF[(yi+1)%YF.length][0];st.periods.clear();if(!TF.from)PERIODS.forEach(([a,b])=>st.periods.add(a+'-'+b))})}
+    const sp=document.createElement('span');sp.className='sp';tvf.insertBefore(sp,q)}
+  PERIODS.forEach(([a,b])=>st.periods.add(a+'-'+b));
+  const _tl=tipsList;tipsList=function(){return _tl().filter(r=>(!TF.len||(r.len&&r.len<=120))&&(!TF.from||r.y>=TF.from))};
+  card=r=>tvTile(r);rcard=r=>tvTile(r);tile=r=>tvTile(r);xtile=(o,b)=>tvTile(o,b);noteCard=r=>tvTile(r);
+  // pick for me: blind tip + out of the bubble only, one big poster
+  renderPick=function(){const p=$('#panel');if(!['slepy','bublina'].includes(PK.mode))PK.mode='slepy';
+    const top=document.createElement('div');top.className='row';[['slepy','🙈 Slepý tip'],['bublina','🫧 Mimo bublinu']].forEach(([k,l])=>{const c=chip(l,PK.mode===k);c.onclick=()=>{PK.mode=k;render()};top.append(c)});p.append(top);
+    let r,why='',hide=false;
+    if(PK.mode==='slepy'){if(!SL.r||!avail(SL.r))slNew();r=SL.r;hide=!SL.open}
+    else{const L=(EX.bubble||[]).filter(b=>avail(RID.get(b.id)));if(L.length){if(BB.k==null)BB.k=(isoWeek(new Date())+new Date().getFullYear()*53)%L.length;const b=L[BB.k%L.length];r=RID.get(b.id);why='🫧 Mimo bublinu: '+b.why.join(', ')}}
+    if(!r){p.insertAdjacentHTML('beforeend','<div class="empty">Teď tu nic není.</div>');return}
+    const pc=P(r),bx=document.createElement('div');bx.className='tvbig';
+    bx.innerHTML=`<div class="pw">${hide?'?':`<img src="${esc(big(r.p))}" alt="">`}</div><div>${why?`<div class="why">${esc(why)}</div>`:''}
+      <h2>${hide?'Tajný film':esc(r.t)}</h2><div class="m">${hide?Math.floor(r.y/10)*10+'. léta':r.y} · ${esc(r.c.slice(0,2).join(' / '))}${r.len?' · '+r.len+' min':''} · ${esc(r.g.join(', '))}</div>
+      <div class="sc" style="display:flex;gap:14px"><b class="tp" style="background:${col(pc)};font-size:24px;padding:6px 12px">Tip ${pc} %</b>${r.r!=null?`<b class="tp" style="background:${csfdCol(r.r)};font-size:24px;padding:6px 12px">ČSFD ${Math.floor(r.r)} %</b>`:''}</div>
+      ${!hide&&r.d.length?`<div class="m" style="margin-top:12px">Režie ${esc(r.d.join(', '))}${r.a.length?' · Hrají '+esc(r.a.slice(0,5).join(', ')):''}</div>`:''}
+      <div class="pl">${esc(hide?mask(r,r.plot):r.plot||'')}</div>
+      <div class="acts"><button class="pri" id="tvplay">▶ Přehrát ve Stremiu</button>${hide?'<button id="tvopen">👀 Odkrýt</button>':''}<button id="tvnext">Další tip</button></div></div>`;
+    p.append(bx);bx.querySelector('#tvplay').onclick=()=>tvPlay(r.id);
+    const o=bx.querySelector('#tvopen');if(o)o.onclick=()=>{SL.open=true;render();$('#tvplay')&&$('#tvplay').focus()};
+    bx.querySelector('#tvnext').onclick=()=>{if(PK.mode==='slepy')slNew();else BB.k++;render();$('#tvplay')&&$('#tvplay').focus()};
+    setTimeout(()=>{if(document.activeElement===document.body||!document.activeElement)$('#tvplay')&&$('#tvplay').focus({preventScroll:true})},0)};
+  const _render=render;render=function(){_render();renderTvf()};
+  const _go=go;go=function(k){_go(k);const t=$('#tabs .tab.on');if(t){t.focus({preventScroll:true});t.scrollIntoView({inline:'nearest',block:'nearest'})}tvBar.hidden=true};
+  // spatial navigation
+  const NAV='#tabs .tab,#tvf button,#tvf input,#sug .tvt,main .tvt,#panel button,#panel input,#foot button';
+  const vis=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&!el.disabled};
+  const navEls=()=>{let L=[...document.querySelectorAll(NAV)].filter(vis);if(!sugBox.hidden)L=L.filter(e=>e.closest('.top'));return L};
+  function ensureVis(el){const r=el.getBoundingClientRect();const top=$('.top').getBoundingClientRect().bottom+14;const bot=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-14;
+    if(!el.closest('.top')){if(r.top<top)scrollBy(0,r.top-top);else if(r.bottom>bot)scrollBy(0,Math.min(r.bottom-bot,r.top-top))}
+    const s=el.closest('.strip,#tabs');if(s){const sr=s.getBoundingClientRect(),q=el.getBoundingClientRect();if(q.left<sr.left+8)s.scrollLeft-=sr.left-q.left+30;else if(q.right>sr.right-8)s.scrollLeft+=q.right-sr.right+30}}
+  function focusEl(el){if(!el)return;el.focus({preventScroll:true});if(el.classList.contains('tvt'))tvInfo(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
+    if(el.closest('#grid')){const g=[...$('#grid').children],i=g.indexOf(el);const mb=$('#foot .more');if(mb&&i>=g.length-7)mb.click()}}
+  function move(dir){const cur=document.activeElement;const L=navEls();
+    if(!cur||cur===document.body||!L.includes(cur)){focusEl($('#tabs .tab.on')||L[0]);return}
+    if(dir==='down'&&cur.closest('#tabs')){const f=L.find(e=>e.classList.contains('tvt')&&!e.closest('#sug'))||$('#tvplay')||L.find(e=>e.closest('#panel,#foot'))||L.find(e=>!e.closest('#tabs'));if(f){focusEl(f);return}}
+    if(dir==='down'&&cur.id==='q'&&!sugBox.hidden){focusEl(sugBox.querySelector('.tvt'));return}
+    if(dir==='up'&&cur.closest('#sug')){focusEl($('#q'));return}
+    if(dir==='up'&&cur.closest('#tvf')){focusEl($('#tabs .tab.on'));return}
+    const a=cur.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;let best=null,bs=1e9;
+    for(const e of L){if(e===cur)continue;const b=e.getBoundingClientRect(),bx=b.left+b.width/2,by=b.top+b.height/2;let p,s;
+      if(dir==='right'){p=b.left-a.right+1;s=Math.abs(by-ay);if(bx<=ax+2||Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)<Math.min(a.height,b.height)*.3)continue}
+      else if(dir==='left'){p=a.left-b.right+1;s=Math.abs(by-ay);if(bx>=ax-2||Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)<Math.min(a.height,b.height)*.3)continue}
+      else if(dir==='down'){p=b.top-a.bottom+1;s=Math.abs(bx-ax);if(by<=ay+2||b.top<a.top+a.height*.5)continue}
+      else{p=a.top-b.bottom+1;s=Math.abs(bx-ax);if(by>=ay-2||b.bottom>a.bottom-a.height*.5)continue}
+      const sc=Math.max(0,p)+s*(dir==='left'||dir==='right'?3:1.2);if(sc<bs){bs=sc;best=e}}
+    if(best){focusEl(best);return}
+    if(dir==='down')scrollBy(0,innerHeight*.35);else if(dir==='up'){if(scrollY>10)scrollBy(0,-innerHeight*.35);else focusEl($('#tabs .tab.on'))}}
+  window.tvBack=function(){
+    if(!$('#drawer').hidden){openF(false);return true}
+    if(!sugBox.hidden||$('#q').value){$('#q').value='';sugBox.hidden=true;if(st.q){st.q='';render()}focusEl($('#q'));return true}
+    const t=$('#tabs .tab.on');if(document.activeElement!==t){window.scrollTo({top:0});focusEl(t);return true}
+    return false};
+  document.addEventListener('keydown',e=>{const k=e.key,el=document.activeElement;
+    const dir={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[k];
+    if(dir){if(el&&el.tagName==='INPUT'&&(dir==='left'&&el.selectionStart>0||dir==='right'&&el.selectionEnd<el.value.length))return;e.preventDefault();move(dir);return}
+    if(k==='Escape'||k==='GoBack'||k==='BrowserBack'){e.preventDefault();e.stopImmediatePropagation();if(!window.tvBack())toast('Tady by se aplikace zavřela');return}
+    if(k==='Enter'&&el&&el.classList.contains('tvt')){e.preventDefault();if(!e.repeat)tvPlay(+el.dataset.id);return}
+    if(k==='Enter'&&el&&el.tagName==='BUTTON'){e.preventDefault();if(e.repeat)return;const lab=el.textContent,inTabs=el.closest('#tabs'),inTvf=el.closest('#tvf'),inPanel=el.closest('#panel');el.click();
+      if(!document.activeElement||document.activeElement===document.body||!document.contains(el)){const pool=[...document.querySelectorAll(inTabs?'#tabs .tab':inTvf?'#tvf button':inPanel?'#panel button':'main .tvt')];
+        focusEl(pool.find(b=>b.textContent===lab)||pool.find(b=>b.classList.contains('on'))||pool[0]||$('#tabs .tab.on'))}return}
+    if(k==='Enter'&&el&&el.id==='q'){if(!sugBox.hidden){e.preventDefault();const f=sugBox.querySelector('.tvt');if(f)focusEl(f)}}
+  },true);
+  // held OK: the projector app catches it and calls this (a short press arrives as a plain Enter = play)
+  window.tvHold=function(){const el=document.activeElement;if(el&&el.classList.contains('tvt'))tvTrailer({id:+el.dataset.id})};
+  document.addEventListener('focusin',e=>{const el=e.target;if(el.classList&&el.classList.contains('tvt'))tvInfo(+el.dataset.id)});
+  addEventListener('load',()=>setTimeout(()=>{const t=$('#tabs .tab.on');if(t&&(document.activeElement===document.body))t.focus({preventScroll:true})},50));
+}
 renderTabs();buildFilters();render();renderFresh();
 </script>
 </body>
