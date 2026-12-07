@@ -88,8 +88,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 <section id="rows"><div id="rc"></div></section>
 <div id="empty" hidden></div>
 <div id="toast" hidden></div>
-<script src="data.js?v=1796653009"></script>
-<script src="ids.js?v=1796653009"></script>
+<div id="dbg" style="position:fixed;right:8px;top:6px;z-index:999;font:14px/1.2 monospace;background:rgba(0,0,0,.75);color:#7f7;padding:4px 8px;border-radius:6px;pointer-events:none"></div>
+<script>
+(function(){const d=document.getElementById('dbg');let last='-';
+  // safety net only: if the page is laid out much narrower than 1920 CSS px, scale it down to fit
+  function fit(){const w=innerWidth;document.documentElement.style.zoom=w<1500?(w/1920).toFixed(4):'';}
+  function show(){const v=window.visualViewport;d.textContent=`${innerWidth}×${innerHeight} dpr ${devicePixelRatio} vv ${v?v.scale.toFixed(2)+' '+Math.round(v.width)+'×'+Math.round(v.height):'-'} ${document.compatMode} sw ${screen.width}×${screen.height} zoom ${document.documentElement.style.zoom||1} key ${last}`}
+  addEventListener('keydown',e=>{last=e.key+'/'+e.keyCode;show()},true);addEventListener('error',e=>{last+=' ERR '+(e.message||'')+' @'+(e.lineno||'');show()});addEventListener('resize',()=>{fit();show()});fit();show();setTimeout(show,1500)})();
+</script>
+
+<script src="data.js?v=1796653213"></script>
+<script src="ids.js?v=1796653213"></script>
 <script>
 (function(){
 const $=s=>document.querySelector(s);
@@ -245,7 +254,7 @@ const curItem=()=>{const R=S.rows[S.ri];if(!R)return null;return R.items[Math.mi
 
 /* ---------- hero ---------- */
 const hin=$('#hin'),hwhy=$('#hwhy'),hbg=$('#hbg');let hT=0,hLast=null;
-function hero(){clearTimeout(hT);hT=setTimeout(()=>requestAnimationFrame(drawHero),120)}
+function hero(){clearTimeout(hT);hT=setTimeout(drawHero,120)}
 function drawHero(){const o=curItem();if(o===hLast)return;hLast=o;
   if(!o){hin.innerHTML='';hwhy.innerHTML='';hbg.removeAttribute('src');return}
   if(o.kind==='card'){hbg.removeAttribute('src');hin.innerHTML=`<h1>${esc(o.h)}</h1><div class="m">${esc(o.v)} · ${esc(o.sub||'')}</div><div class="pl">${esc(S.rows[S.ri].title)}</div>`;hwhy.innerHTML='';return}
@@ -324,7 +333,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* ---------- start ---------- */
 restore();
-addEventListener('load',()=>setTimeout(async()=>{const v='1796653009';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
+addEventListener('load',()=>setTimeout(async()=>{const v='1796653213';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
   for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const PL=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';for(')));window.TV_PLOTS=PL;for(const x of RECS){const p=PL[x.id];if(p)x.plot=p}hLast=null;hero();break}catch(e){}}},400));
 })();
 </script>
