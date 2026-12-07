@@ -368,6 +368,7 @@ html.tv{--tvbar:25.5vh}
 .tv .tvbar .tvwhy h4{font-size:17px;margin-bottom:6px}
 .tv .tvbar .tvwhy div{font-size:18px;margin-bottom:6px}
 .tvtoast{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:#222833;color:#fff;font-size:24px;padding:14px 28px;border-radius:14px;z-index:99;box-shadow:var(--shadow)}
+.seenl{font-size:12px;color:var(--muted,#888);margin:4px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.seenl .gst{color:#e6b422}.tv .seenl{font-size:17px}
 </style>
 </head>
 <body>
@@ -423,7 +424,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796641544"></script>
+<script src="data.js?v=1796642389"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -453,7 +454,7 @@ const MOODS = [
 ];
 const DOM = ['Česko','Československo','Slovensko'];
 const isDom = r => r.c.some(c=>DOM.includes(c));
-const TABS = [['tipy','Tipy'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🏆 Sbírky'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
+const TABS = [['tipy','Tipy'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🎬 Režiséři'],['herci','🎭 Herci'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
 function toRate(){let lp={};try{lp=JSON.parse(localStorage.getItem('tvPlayed')||'{}')}catch(e){}const now=Date.now();
   return RECS.filter(r=>r.mine==null&&r.spec!=='season'&&(r.sw||(lp[r.id]&&now-lp[r.id]>3*36e5))).sort((a,b)=>String(b.sw||'').localeCompare(String(a.sw||'')))}
 if(toRate().length)TABS.push(['ohodnot','✍️ Ohodnoť'])
@@ -653,7 +654,7 @@ function specList(kind){const q=st.q.toLowerCase();
 /* ---------- views ---------- */
 const HEAD={profil:['Můj divácký profil','co a jak hodnotíš na ČSFD'],tipy:['Tipy pro tebe','tip = ⅔ „líbilo by se ti“ + ⅓ „tvůj typ“'],vecer:['Co dnes večer?','tři náhodné tipy z nejlepších'],
   novinky:['Novinky v kinech a na VOD','filmy s tipem 45 % a víc, které jsi neviděl'],serialy:['Seriály','nové seriály a tipy podle toho, co máš rád'],zopakuj:['Zopakuj si','5 náhodných zahraničních pecek, které máš za 4–5★'],rady:['Nové řady tvých seriálů','seriály, které máš za 4★ a víc'],
-  ohodnot:['Ohodnoť, co jsi viděl','viděl jsi, ale na ČSFD chybí hodnocení'],bond:['Všechny bondovky','i ty, které už máš ohodnocené'],vyber:['Vyber za mě','zeptej se Clauda, rozhodni turnajem, nebo zkus slepý tip'],dvou:['Ve dvou','filmy, které by bavily tebe i někoho dalšího'],rok:['Tvůj filmový rok','co jsi letos viděl a jak jsi hodnotil'],sbirky:['Sbírky','filmografie oblíbených režisérů – co ti chybí'],trefa:['Jak model trefuje','tipy, které jsi pak ohodnotil na ČSFD']};
+  ohodnot:['Ohodnoť, co jsi viděl','viděl jsi, ale na ČSFD chybí hodnocení'],bond:['Všechny bondovky','i ty, které už máš ohodnocené'],vyber:['Vyber za mě','zeptej se Clauda, rozhodni turnajem, nebo zkus slepý tip'],dvou:['Ve dvou','filmy, které by bavily tebe i někoho dalšího'],rok:['Tvůj filmový rok','co jsi letos viděl a jak jsi hodnotil'],sbirky:['Režiséři','filmografie oblíbených režisérů – co ti chybí'],herci:['Herci','filmy oblíbených herců v hlavních rolích – co ti chybí'],trefa:['Jak model trefuje','tipy, které jsi pak ohodnotil na ČSFD']};
 function renderTabs(){const t=$('#tabs');t.innerHTML='';TABS.forEach(([k,l])=>{const b=document.createElement('button');b.className='tab'+(st.tab===k?' on':'');b.textContent=l;b.onclick=()=>go(k);t.append(b)})}
 function go(k){st.tab=k;st.limit=60;try{history.replaceState(null,'','#'+k)}catch(e){location.hash=k}renderTabs();render();window.scrollTo({top:0})}
 function showList(list,emptyMsg){const g=$('#grid');g.innerHTML='';list.slice(0,st.limit).forEach(r=>g.append(card(r)));const f=$('#foot');f.innerHTML='';
@@ -674,7 +675,7 @@ function render(){
   if(st.tab==='vyber'){$('#sub').textContent=sub;renderPick();return}
   if(st.tab==='dvou'){$('#sub').textContent=sub;renderTogether();return}
   if(st.tab==='rok'){$('#sub').textContent=sub;renderYear();return}
-  if(st.tab==='sbirky'){$('#sub').textContent=sub;renderCols();return}
+  if(st.tab==='sbirky'||st.tab==='herci'){$('#sub').textContent=sub;renderCols(st.tab==='herci'?'a':'d');return}
   if(st.tab==='profil'){$('#sub').textContent=sub;renderProfile();return}
   const list=specList(st.tab);$('#sub').textContent=`${list.length} · ${sub}`;showList(list,'Tady zatím nic není.');
 }
@@ -964,16 +965,18 @@ function renderYear(){const Y=EX.year,p=$('#panel');if(!Y){p.innerHTML='<div cla
 
 /* --- collections --- */
 const SB={all:false,open:new Set()};
-function renderCols(){const p=$('#panel');const cols=(EX.cols||[]).map(c=>{const todo=c.todo.filter(x=>!seen.has(x.id));return {...c,todo,seen:c.seen+(c.todo.length-todo.length)}});
+function seenLine(L){if(!L||!L.length)return '';const N=6;const a=L.slice(0,N).map(([t,s])=>`${esc(t)} <span class="gst">${sT(s)}</span>`).join(' · ');
+  return `<div class="seenl">Viděno: ${a}${L.length>N?` · +${L.length-N} dalších`:''}</div>`}
+function renderCols(K){const p=$('#panel');const cols=(EX.cols||[]).filter(c=>(c.kind||'d')===K).map(c=>{const todo=c.todo.filter(x=>!seen.has(x.id));return {...c,todo,seen:c.seen+(c.todo.length-todo.length)}});
   const box=document.createElement('div');box.className='panel';const B=EX.bond||{};
-  box.innerHTML=`<div class="row" id="sbf"></div><p class="note" style="margin:0">Filmografie režisérů, od kterých máš ohodnocené aspoň 3–4 filmy s dobrým průměrem. Počítají se jen celovečerní filmy, které už vyšly.</p>`;
+  box.innerHTML=`<div class="row" id="sbf"></div><p class="note" style="margin:0">${K==='a'?'Herci v hlavních rolích':'Režiséři'}, od kterých máš ohodnocené aspoň 3 filmy s průměrem ≥ 3,5★. K dodívání jen celovečerní filmy s ČSFD ≥ 60 %.</p>`;
   [[false,'Rozpracované'],[true,'Všechny']].forEach(([k,l])=>{const c=chip(l,SB.all===k);c.onclick=()=>{SB.all=k;render()};box.querySelector('#sbf').append(c)});p.append(box);
   const grid=document.createElement('div');grid.className='pgrid';
   const prog=(a,b)=>`<div class="prog"><i style="--w:${a/b*100}"></i></div>`;
-  if(B.total){const d=document.createElement('div');d.className='panel';d.innerHTML=`<div class="colh"><h2>🍸 James Bond</h2><b>${B.seen}/${B.total}</b></div>${prog(B.seen,B.total)}<button class="btn" id="sbbond">Ukázat všechny bondovky</button>`;d.querySelector('#sbbond').onclick=()=>go('bond');grid.append(d)}
+  if(K==='d'&&B.total){const d=document.createElement('div');d.className='panel';d.innerHTML=`<div class="colh"><h2>🍸 James Bond</h2><b>${B.seen}/${B.total}</b></div>${prog(B.seen,B.total)}<button class="btn" id="sbbond">Ukázat všechny bondovky</button>`;d.querySelector('#sbbond').onclick=()=>go('bond');grid.append(d)}
   cols.filter(c=>SB.all||c.todo.length).forEach(c=>{const d=document.createElement('div');d.className='panel';const op=SB.open.has(c.name);
     d.innerHTML=`<div class="colh"><h2>${c.cid?`<a href="https://www.csfd.cz/tvurce/${c.cid}/" target="_blank" rel="noopener">${esc(c.name)}</a>`:esc(c.name)}</h2><b>${c.seen}/${c.total}</b></div>${prog(c.seen,c.total)}
-      <div class="note">${c.todo.length?`chybí ti ${c.todo.length} · `:'✓ máš všechno · '}tvůj průměr ${c.avg!=null?num(c.avg.toFixed(1))+'★':'–'}</div><div class="strip"></div>`;
+      <div class="note">${c.todo.length?`chybí ti ${c.todo.length} · `:'✓ máš všechno · '}tvůj průměr ${c.avg!=null?num(c.avg.toFixed(1))+'★':'–'}</div>${seenLine(c.seenl)}<div class="strip"></div>`;
     const s=d.querySelector('.strip');(op?c.todo:c.todo.slice(0,6)).forEach(x=>s.append(xtile(x,(x.pct!=null?`<span class="tp" style="background:${col(x.pct)}" title="tip pro tebe">${x.pct} %</span>`:x.r!=null?`ČSFD ${x.r} % · `:''))));
     if(!c.todo.length)s.remove();
     if(c.todo.length>6){const b=document.createElement('button');b.className='clear';b.textContent=op?'méně':`+ dalších ${c.todo.length-6}`;b.onclick=()=>{op?SB.open.delete(c.name):SB.open.add(c.name);render()};d.append(b)}
