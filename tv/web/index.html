@@ -283,7 +283,9 @@ html.tv{scroll-behavior:auto;color-scheme:dark}
 .tvbig .why{font-size:21px;color:var(--warn);margin-bottom:10px}
 .tv .sug{padding:16px 48px 22px;background:#11141b}
 .tv .sug .sh{font-size:20px}
-.tv .sug .strip{grid-auto-columns:236px}
+.tv .sug{position:fixed;left:0;right:0;bottom:0;overflow-y:auto;padding-bottom:calc(27vh + 30px);z-index:45}
+.tv .sug .strip{display:grid;grid-auto-flow:row;grid-template-columns:repeat(6,minmax(0,1fr));gap:40px 46px;overflow:visible;padding:14px 8px}
+html.tv.qview main{visibility:hidden}
 /* TV v2: one tile/font scale everywhere; 8 posters a row, 2 full rows above the info bar */
 html.tv{--tvcol:208px;--tvph:214px;--tvgap:22px;--tvbar:25vh}
 .tv .head{display:none}
@@ -337,8 +339,11 @@ html.tv{--tvcol:184px;--tvgap:20px;--tvbar:23vh}
 html.tv{--tvcol:262px;--tvgap:46px;--tvbar:31vh}
 .tv .grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:34px var(--tvgap);padding:6px 10px 0}
 .tv .tvt{gap:10px;border-radius:16px}
-.tv .tvt .pw{width:100%;height:auto;aspect-ratio:360/510;border-radius:14px;box-shadow:0 10px 26px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.35);transition:transform .16s ease,box-shadow .16s ease}
-.tv .tvt:focus .pw{transform:scale(1.06);box-shadow:0 0 0 5px #ffd400,0 16px 34px rgba(0,0,0,.6)}
+.tv .tvt .pw{width:100%;height:auto;aspect-ratio:360/510;border-radius:14px;box-shadow:none;transition:none}
+.tv .tvt:focus .pw{transform:scale(1.06);box-shadow:none;outline:5px solid #ffd400;outline-offset:0;will-change:transform}
+.tv .top,.tv .tvbar,.tv .sug{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.tv .top{background:var(--bg)}
+html.tv{scroll-behavior:auto!important}
 .tv .tvt .tt{font:600 24px/1.2 var(--display);height:2.4em;margin-top:6px;color:#eef0f5}
 .tv .tvt:focus .tt{color:#ffd400}
 .tv .tvt .tm{gap:10px;font-size:20px;color:#9aa2b1}
@@ -424,7 +429,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1796642389"></script>
+<script src="data.js?v=1796642855"></script><script src="plots.js?v=1796642924"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -1020,11 +1025,12 @@ function suggest(q){q=nrm(q).trim();if(q.length<2)return [];const out=[];
   for(const [r,t,o,p] of SIDX){let s=0;
     if(t.startsWith(q)||o.startsWith(q))s=4;else if((' '+t).includes(' '+q)||(' '+o).includes(' '+q))s=3;else if(q.length>=3&&(' '+p).includes(' '+q))s=2.5;else if(t.includes(q)||o.includes(q))s=2;
     if(s)out.push([s,r])}
-  return out.sort((a,b)=>b[0]-a[0]||(b[1].n||0)-(a[1].n||0)).slice(0,14).map(x=>x[1])}
+  return out.sort((a,b)=>b[0]-a[0]||(b[1].n||0)-(a[1].n||0)).slice(0,TVM?60:14).map(x=>x[1])}
 const sugBox=document.createElement('div');sugBox.className='sug';sugBox.id='sug';sugBox.hidden=true;$('.top').append(sugBox);
 function sugBadge(r){return RID.has(r.id)&&r.mine==null?`<span class="tp" style="background:${col(P(r))}">${P(r)} %</span>`:r.s!=null||r.mine!=null?`${stars(r.s??r.mine)} · `:''}
-function showSug(){const v=$('#q').value;const L=suggest(v);if(!L.length){sugBox.hidden=true;return}
-  sugBox.innerHTML=`<div class="sh">${L.length===14?'Prvních 14':L.length} · „${esc(v.trim())}“ ve všech tipech i v tom, co jsi viděl</div><div class="strip"></div>`;
+function showSug(){const v=$('#q').value;const L=suggest(v);const ql=v.trim().length>=2;if(TVM){document.documentElement.classList.toggle('qview',ql);sugBox.style.top=$('.top').getBoundingClientRect().bottom+'px'}
+  if(!L.length){if(TVM&&ql){sugBox.innerHTML=`<div class="sh">🔍 Nic nenalezeno pro „${esc(v.trim())}“</div>`;sugBox.hidden=false}else sugBox.hidden=true;return}
+  sugBox.innerHTML=`<div class="sh">${TVM?'🔍 Výsledky · ':''}${L.length===(TVM?60:14)?'Prvních '+L.length:L.length} · „${esc(v.trim())}“ ve všech tipech i v tom, co jsi viděl</div><div class="strip"></div>`;
   const s=sugBox.querySelector('.strip');L.forEach(r=>s.append(TVM?tvTile(r):xtile(r,sugBadge(r))));sugBox.hidden=false}
 $('#q').addEventListener('input',()=>{clearTimeout(window.__sq);window.__sq=setTimeout(showSug,120)});
 $('#q').addEventListener('focus',()=>{if($('#q').value.trim().length>=2)showSug()});
@@ -1042,7 +1048,7 @@ function tvTrailer(o){const r=recOf(o);const u='https://www.youtube.com/results?
 function tvPct(r,o){return RID.has(r.id)&&r.mine==null&&r.pct!=null?P(r):(o&&o.pct!=null?o.pct:null)}
 function tvTile(o,badge){if(!TVO.has(o.id))TVO.set(o.id,o);const r=recOf(o);const d=document.createElement('div');const ns=window.TV_IDS&&!TV_IDS[o.id];d.className='tvt'+(ns?' nost':'');d.tabIndex=0;d.dataset.id=o.id;
   const pc=tvPct(r,o),cs=r.r??o.r,my=r.s??(r.mine!=null?r.mine:null),es=pc!=null?estSt(o.st!=null?o:RID.has(r.id)&&r.st!=null?r:{pct:pc}):null;
-  d.innerHTML=`<div class="pw"><span class="nop">${esc(r.t||o.t)}</span><img data-src="${esc(big((o.p&&!String(o.p).startsWith('data:')?o.p:'')||r.p))}" alt="" onerror="this.style.visibility='hidden'"></div><div class="tt">${esc(r.t||o.t)}</div>
+  d.innerHTML=`<div class="pw"><span class="nop">${esc(r.t||o.t)}</span><img decoding="async" data-src="${esc(big((o.p&&!String(o.p).startsWith('data:')?o.p:'')||r.p))}" alt="" onerror="this.style.visibility='hidden'"></div><div class="tt">${esc(r.t||o.t)}</div>
     <div class="tm">${es!=null?stBadge(es):my!=null?`<span class="my">${my}★</span>`:''}<span>${esc(r.y||o.y||'')}</span>${cs!=null?`<span class="cs" title="ČSFD">${Math.floor(cs)} %</span>`:''}</div>${ns?'<div class="nsl">není ve Stremiu</div>':''}`;
   const an=badge&&(String(badge).match(/(\d+ (?:rok|roky|let))/)||[])[1];if(an)d.insertAdjacentHTML('afterbegin',`<span class="ann">${an}</span>`);
   d.onclick=()=>tvPlay(o.id);const im=d.querySelector('img');if(tvIO)tvIO.observe(im);else im.src=im.dataset.src;return d}
@@ -1115,15 +1121,18 @@ if(TVM){
   const navEls=(cur,dir)=>{let L=[...document.querySelectorAll(NAV)].filter(vis);if(!sugBox.hidden)L=L.filter(e=>e.closest('.top'));
     if(cur&&!cur.closest('#tvf')&&!(dir==='right'&&cur.closest('#tabs')))L=L.filter(e=>e.id!=='q'||e===cur);return L};
   function ensureVis(el){const r=el.getBoundingClientRect();const top=$('.top').getBoundingClientRect().bottom+14;const bot=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-14;
+    if(el.closest('#sug')){const r2=el.getBoundingClientRect(),sb=sugBox.getBoundingClientRect(),lim=innerHeight-(tvBar.hidden?0:tvBar.offsetHeight)-20;if(r2.bottom>lim)sugBox.scrollTop+=r2.bottom-lim+20;else if(r2.top<sb.top+50)sugBox.scrollTop-=sb.top+50-r2.top}
     if(!el.closest('.top')){const pad=el.classList.contains('tvt')?24:10;if(r.top-pad<top||r.bottom+pad>bot){const want=top+Math.max(0,(bot-top-r.height)/2);scrollBy(0,r.top-want)}}
     const s=el.closest('.strip,#tabs');if(s){const sr=s.getBoundingClientRect(),q=el.getBoundingClientRect();if(q.left<sr.left+8)s.scrollLeft-=sr.left-q.left+30;else if(q.right>sr.right-8)s.scrollLeft+=q.right-sr.right+30}}
-  function focusEl(el){if(!el)return;el.focus({preventScroll:true});tvSave(el);if(el.classList.contains('tvt'))tvInfo(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
+  let _ti=0,_tid=null;function tvInfoD(id){_tid=id;clearTimeout(_ti);_ti=setTimeout(()=>requestAnimationFrame(()=>tvInfo(_tid)),80)}
+  function focusEl(el){if(!el)return;el.focus({preventScroll:true});if(!el.closest('#sug,#tvf'))tvSave(el);if(el.classList.contains('tvt'))tvInfoD(+el.dataset.id);else tvBar.hidden=true;ensureVis(el);
     if(el.closest('#grid')){const g=$('#grid').children;let i=0;for(;i<g.length&&g[i]!==el;i++);if(i>=g.length-16&&TVN<TVL.length)tvMore()}}
   function move(dir){const cur=document.activeElement;const L=navEls(cur,dir);
+    if(!sugBox.hidden&&(!cur||cur===document.body||!L.includes(cur)||(dir==='down'&&cur.closest('#tabs')))){const f=sugBox.querySelector('.tvt');if(f){focusEl(f);return}}
     if(!cur||cur===document.body||!L.includes(cur)){focusEl($('#tabs .tab.on')||L[0]);return}
     if(dir==='down'&&cur.closest('#tabs')){const f=L.find(e=>e.classList.contains('tvt')&&!e.closest('#sug'))||$('#tvplay')||L.find(e=>e.closest('#panel,#foot'));if(f){focusEl(f);return}scrollBy(0,innerHeight*.35);return}
     if(dir==='down'&&cur.id==='q'&&!sugBox.hidden){focusEl(sugBox.querySelector('.tvt'));return}
-    if(dir==='up'&&cur.closest('#sug')){focusEl($('#q'));return}
+    if(dir==='up'&&cur.closest('#sug')){const t=[...sugBox.querySelectorAll('.tvt')],c=cur.getBoundingClientRect();if(!t.some(e=>e.getBoundingClientRect().bottom<c.top-5)){focusEl($('#q'));return}}
     if(dir==='up'&&cur.closest('#tvf')){focusEl($('#tabs .tab.on'));return}
     if(dir==='right'&&cur.closest('#tabs')&&!cur.nextElementSibling){focusEl($('#q'));return}
     if(dir==='left'&&cur.id==='q'&&!cur.selectionStart){const t=$('#tabs .tab:last-child');if(t){focusEl(t);return}}
@@ -1150,8 +1159,9 @@ if(TVM){
   $('#q').addEventListener('focus',()=>{if(!window.__qFrom)window.__qFrom=st.tab});
   window.tvBack=function(){
     if(!$('#drawer').hidden){openF(false);return true}
-    if(document.activeElement===$('#q')||!sugBox.hidden||$('#q').value){$('#q').value='';$('#q').blur();sugBox.hidden=true;const back=window.__qFrom||st.tab;window.__qFrom=null;
-      if(st.q||back!==st.tab){st.q='';if(back!==st.tab)_go(back);else render()}focusEl($('#tabs .tab.on'));return true}
+    const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#sug')){focusEl($('#q'));return true}
+    if(document.activeElement===$('#q')||!sugBox.hidden||$('#q').value){document.documentElement.classList.remove('qview');$('#q').value='';$('#q').blur();sugBox.hidden=true;const back=window.__qFrom||st.tab;window.__qFrom=null;
+      if(st.q||back!==st.tab){st.q='';if(back!==st.tab)_go(back);else render()}if(!tvRestore(false))focusEl($('#tabs .tab.on'));return true}
     const t=$('#tabs .tab.on');if(document.activeElement!==t){window.scrollTo({top:0});focusEl(t);return true}
     return false};
   document.addEventListener('keydown',e=>{const k=e.key,el=document.activeElement;
@@ -1166,7 +1176,7 @@ if(TVM){
   },true);
   // held OK: the projector app catches it and calls this (a short press arrives as a plain Enter = play)
   window.tvHold=function(){const el=document.activeElement;if(el&&el.classList.contains('tvt'))tvTrailer({id:+el.dataset.id})};
-  document.addEventListener('focusin',e=>{const el=e.target;if(el.classList&&el.classList.contains('tvt'))tvInfo(+el.dataset.id)});
+  document.addEventListener('focusin',e=>{const el=e.target;if(el.classList&&el.classList.contains('tvt'))tvInfoD(+el.dataset.id)});
   addEventListener('load',()=>setTimeout(()=>{if(tvRestore(true))return;const t=$('#tabs .tab.on');if(t&&(document.activeElement===document.body))t.focus({preventScroll:true})},50));
 }
 renderTabs();buildFilters();render();renderFresh();
