@@ -4771,7 +4771,7 @@ index 0000000..7d445f1
 +public class MainActivity extends Activity {
 +    private static final String TAG = "FilmovyTip";
 +    private static final String BASE = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/";
-+    private static final String[] FILES = {"index.html", "data.js", "ids.js", "tv.js", "plots.js", "tv2.html"};
++    private static final String[] FILES = {"index.html", "data.js", "ids.js", "tv.js", "plots.js", "tv2.html", "art.js"};
 +    /** The page's own address: "localhost" makes the app use direct poster links (no poster packs). */
 +    private static final String HOST = "https://localhost/";
 +
