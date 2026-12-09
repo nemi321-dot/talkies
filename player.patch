@@ -228,10 +228,10 @@ index 97673c7..c19e506 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..62fa22f
+index 0000000..195df5a
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,550 @@
+@@ -0,0 +1,561 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -430,7 +430,8 @@ index 0000000..62fa22f
 +        if (now - lastHousekeeping > 2000) {
 +            lastHousekeeping = now;
 +            ensureReferenceTrack();
-+            if (current >= 0 && ref.size() >= 20 && ref.size() >= analyzedAt + 6) {
++            Log.d(TAG, "state: tracks=" + tracks.size() + " current=" + current + " off=" + off + " ref=" + ref.size() + " refTrack=" + refInfo());
++            if (current >= 0 && ref.size() >= 15 && ref.size() >= analyzedAt + 4) {
 +                analyzedAt = ref.size();
 +                analyze();
 +            }
@@ -542,7 +543,7 @@ index 0000000..62fa22f
 +        long[] r = new long[ref.size()];
 +        int k = 0;
 +        for (Long v : ref) r[k++] = v;
-+        if (r.length < 20 || tr.starts.length < 20) return;
++        if (r.length < 15 || tr.starts.length < 20) return;
 +
 +        int bestF = 0;
 +        long bestD = 0;
@@ -580,7 +581,7 @@ index 0000000..62fa22f
 +        int nowScore = matches(r, tr, factor(), delayMs);
 +        double ratio = bestScore / (double) r.length;
 +        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore);
-+        if (bestScore < 12 || ratio < 0.35) {
++        if (bestScore < 10 || ratio < 0.35) {
 +            status = "Měřím… (" + r.length + " vět)";
 +            return;
 +        }
@@ -778,16 +779,26 @@ index 0000000..62fa22f
 +        return sp.subSequence(0, end);
 +    }
 +
++    static String refInfo() {
++        for (Tracks.Group g : embeddedTextGroups()) {
++            if (g.isSelected()) {
++                Format f = g.getTrackFormat(0);
++                return langName(f.language) + (f.sampleMimeType != null ? " " + f.sampleMimeType.replaceAll(".*/", "") : "");
++            }
++        }
++        return "žádné vestavěné titulky nejsou vybrané";
++    }
++
 +    static String debug() {
 +        return Arrays.toString(new int[]{tracks.size(), current, ref.size()});
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..fa719d0
+index 0000000..b36abf6
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,448 @@
 +package com.brouken.player;
 +
 +import android.content.SharedPreferences;
@@ -833,6 +844,33 @@ index 0000000..fa719d0
 +    private static LinearLayout variantCol, langCol;
 +    private static TextView statusView, applyView;
 +    private static final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
++
++    private static Object backCallback;
++    private static PlayerActivity backActivity;
++
++    /** Android 13+ with predictive back sends BACK to the activity's dispatcher, not to dispatchKeyEvent. */
++    static void registerBack(PlayerActivity a) {
++        if (android.os.Build.VERSION.SDK_INT < 33 || backCallback != null) return;
++        android.window.OnBackInvokedCallback cb = () -> {
++            if (panel != null) {
++                hide();
++            } else if (bubble != null) {
++                Subs.dismissSuggestion();
++                hideBubble();
++            }
++        };
++        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb);
++        backCallback = cb;
++        backActivity = a;
++    }
++
++    static void unregisterBack() {
++        if (panel != null || bubble != null) return;
++        if (android.os.Build.VERSION.SDK_INT < 33 || backCallback == null || backActivity == null) return;
++        backActivity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) backCallback);
++        backCallback = null;
++        backActivity = null;
++    }
 +
 +    static boolean isOpen() {
 +        return panel != null;
@@ -880,8 +918,8 @@ index 0000000..fa719d0
 +
 +        LinearLayout card = new LinearLayout(a);
 +        card.setOrientation(LinearLayout.HORIZONTAL);
-+        card.setBackground(round(BG, dp(a, 20)));
-+        int pad = dp(a, 20);
++        card.setBackground(round(BG, dp(a, 14)));
++        int pad = dp(a, 12);
 +        card.setPadding(pad, pad, pad, pad);
 +
 +        langCol = column(a, card, "Jazyk titulků", 1f);
@@ -889,11 +927,12 @@ index 0000000..fa719d0
 +        LinearLayout settings = column(a, card, "Nastavení", 1.3f);
 +        buildSettings(a, settings);
 +
-+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-+        int m = dp(a, 24);
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(a, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
++        int m = dp(a, 16);
 +        lp.setMargins(m, m, m, 0);
 +        root.addView(card, lp);
 +        panel = card;
++        registerBack(a);
 +
 +        selectedLang = currentLangKey();
 +        buildLanguages(a);
@@ -909,6 +948,7 @@ index 0000000..fa719d0
 +        panel = null;
 +        statusView = null;
 +        applyView = null;
++        unregisterBack();
 +    }
 +
 +    private static LinearLayout column(PlayerActivity a, LinearLayout parent, String title, float weight) {
@@ -917,12 +957,12 @@ index 0000000..fa719d0
 +        TextView h = new TextView(a);
 +        h.setText(title);
 +        h.setTextColor(Color.WHITE);
-+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 +        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-+        h.setPadding(dp(a, 12), 0, 0, dp(a, 10));
++        h.setPadding(dp(a, 8), 0, 0, dp(a, 6));
 +        col.addView(h);
 +        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
-+        lp.setMargins(dp(a, 8), 0, dp(a, 8), 0);
++        lp.setMargins(dp(a, 4), 0, dp(a, 4), 0);
 +        parent.addView(col, lp);
 +        return col;
 +    }
@@ -1022,8 +1062,8 @@ index 0000000..fa719d0
 +
 +        statusView = new TextView(a);
 +        statusView.setTextColor(DIM);
-+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-+        statusView.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 4));
++        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        statusView.setPadding(dp(a, 8), dp(a, 6), dp(a, 8), dp(a, 2));
 +        col.addView(statusView);
 +        applyView = item(a, "Použít návrh", null, false);
 +        applyView.setOnClickListener(x -> {
@@ -1046,8 +1086,9 @@ index 0000000..fa719d0
 +        String s;
 +        if (Subs.current < 0) s = "Automatické srovnání funguje pro stažené titulky.";
 +        else if (Subs.embeddedTextGroups().isEmpty()) s = "Film nemá vestavěné titulky, podle kterých by šlo časování změřit.";
-+        else if (Subs.status.isEmpty()) s = "Měřím časování podle vestavěných titulků…";
++        else if (Subs.status.isEmpty()) s = "Měřím časování podle vestavěných titulků… (" + Subs.ref.size() + " vět)";
 +        else s = Subs.status;
++        s += "\nVzor: " + Subs.refInfo();
 +        statusView.setText(s);
 +        applyView.setVisibility(Subs.sugFactor >= 0 && Subs.current >= 0 ? View.VISIBLE : View.GONE);
 +    }
@@ -1068,8 +1109,8 @@ index 0000000..fa719d0
 +        TextView h = new TextView(a);
 +        h.setText(title);
 +        h.setTextColor(DIM);
-+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-+        h.setPadding(dp(a, 12), dp(a, 6), 0, dp(a, 4));
++        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        h.setPadding(dp(a, 8), dp(a, 3), 0, dp(a, 2));
 +        col.addView(h);
 +
 +        LinearLayout row = new LinearLayout(a);
@@ -1079,7 +1120,7 @@ index 0000000..fa719d0
 +        TextView val = new TextView(a);
 +        val.setText(value.get());
 +        val.setTextColor(Color.WHITE);
-+        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 +        val.setGravity(Gravity.CENTER);
 +        TextView m = circle(a, "−");
 +        TextView p = circle(a, "+");
@@ -1087,7 +1128,7 @@ index 0000000..fa719d0
 +        p.setOnClickListener(x -> { plus.run(false); val.setText(value.get()); });
 +        m.setOnLongClickListener(x -> { minus.run(true); val.setText(value.get()); return true; });
 +        p.setOnLongClickListener(x -> { plus.run(true); val.setText(value.get()); return true; });
-+        int s = dp(a, 46);
++        int s = dp(a, 28);
 +        row.addView(m, new LinearLayout.LayoutParams(s, s));
 +        row.addView(val, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 +        row.addView(p, new LinearLayout.LayoutParams(s, s));
@@ -1101,7 +1142,7 @@ index 0000000..fa719d0
 +        TextView v = new TextView(a);
 +        v.setText(t);
 +        v.setTextColor(Color.WHITE);
-+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
 +        v.setGravity(Gravity.CENTER);
 +        v.setFocusable(true);
 +        v.setClickable(true);
@@ -1125,17 +1166,17 @@ index 0000000..fa719d0
 +        if (selected) s.setSpan(new ForegroundColorSpan(GREEN), text.length() - 1, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +        v.setText(s);
 +        v.setTextColor(Color.WHITE);
-+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-+        v.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        v.setPadding(dp(a, 10), dp(a, 5), dp(a, 10), dp(a, 5));
 +        v.setFocusable(true);
 +        v.setClickable(true);
 +        StateListDrawable d = new StateListDrawable();
-+        d.addState(new int[]{android.R.attr.state_focused}, round(ITEM_FOCUS, dp(a, 14)));
-+        d.addState(new int[]{}, round(selected ? ITEM_SELECTED : Color.TRANSPARENT, dp(a, 14)));
++        d.addState(new int[]{android.R.attr.state_focused}, round(ITEM_FOCUS, dp(a, 9)));
++        d.addState(new int[]{}, round(selected ? ITEM_SELECTED : Color.TRANSPARENT, dp(a, 9)));
 +        v.setBackground(d);
 +        if (selected) v.setTag("sel");
 +        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        lp.setMargins(0, 0, 0, dp(a, 4));
++        lp.setMargins(0, 0, 0, dp(a, 2));
 +        v.setLayoutParams(lp);
 +        return v;
 +    }
@@ -1161,12 +1202,13 @@ index 0000000..fa719d0
 +        s.setSpan(new RelativeSizeSpan(0.8f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +        v.setText(s);
 +        v.setTextColor(Color.WHITE);
-+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-+        v.setBackground(round(BG, dp(a, 18)));
-+        v.setPadding(dp(a, 22), dp(a, 14), dp(a, 22), dp(a, 14));
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        v.setBackground(round(BG, dp(a, 12)));
++        v.setPadding(dp(a, 14), dp(a, 9), dp(a, 14), dp(a, 9));
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-+        lp.setMargins(0, dp(a, 24), dp(a, 24), 0);
++        lp.setMargins(0, dp(a, 16), dp(a, 16), 0);
 +        root.addView(v, lp);
++        registerBack(a);
 +        bubble = v;
 +        final View mine = v;
 +        handler.postDelayed(() -> {
@@ -1182,6 +1224,7 @@ index 0000000..fa719d0
 +        ViewGroup p = (ViewGroup) bubble.getParent();
 +        if (p != null) p.removeView(bubble);
 +        bubble = null;
++        unregisterBack();
 +    }
 +
 +    // ------------------------------------------------------------------ drawing helpers
@@ -1536,6 +1579,75 @@ index 0000000..e59323e
 +        activity.runOnUiThread(() -> Toast.makeText(activity, text, Toast.LENGTH_LONG).show());
 +    }
 +}
+diff --git a/app/src/main/res/drawable/stremio_gradient.xml b/app/src/main/res/drawable/stremio_gradient.xml
+new file mode 100644
+index 0000000..8b49458
+--- /dev/null
++++ b/app/src/main/res/drawable/stremio_gradient.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <gradient
++        android:angle="90"
++        android:startColor="#E6000000"
++        android:centerColor="#00000000"
++        android:centerY="0.32"
++        android:endColor="#00000000" />
++</shape>
+diff --git a/app/src/main/res/layout/exo_player_control_view.xml b/app/src/main/res/layout/exo_player_control_view.xml
+index 15d2bda..e5ef0c6 100644
+--- a/app/src/main/res/layout/exo_player_control_view.xml
++++ b/app/src/main/res/layout/exo_player_control_view.xml
+@@ -6,6 +6,7 @@
+       android:layout_width="match_parent"
+       android:layout_height="match_parent"
+       android:layout_gravity="center"
++      android:background="@drawable/stremio_gradient"
+       android:layoutDirection="ltr">
+   </FrameLayout>
+ 
+@@ -14,7 +15,7 @@
+       android:layout_height="@dimen/exo_styled_bottom_bar_height"
+       android:layout_marginTop="@dimen/exo_styled_bottom_bar_margin_top"
+       android:layout_gravity="bottom"
+-      android:background="@color/exo_bottom_bar_background"
++      android:background="@android:color/transparent"
+       android:layoutDirection="ltr">
+ 
+     <LinearLayout android:id="@+id/exo_time"
+@@ -24,7 +25,7 @@
+         android:paddingEnd="@dimen/exo_styled_bottom_bar_time_padding"
+         android:paddingLeft="@dimen/exo_styled_bottom_bar_time_padding"
+         android:paddingRight="@dimen/exo_styled_bottom_bar_time_padding"
+-        android:layout_gravity="center_vertical|start"
++        android:layout_gravity="center_vertical|end"
+         android:layoutDirection="ltr">
+ 
+       <TextView android:id="@+id/exo_position"
+@@ -41,9 +42,12 @@
+     <LinearLayout android:id="@+id/exo_basic_controls"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:layout_gravity="center_vertical|end"
++        android:layout_gravity="center_vertical|start"
+         android:layoutDirection="ltr">
+ 
++      <ImageButton android:id="@+id/exo_play_pause"
++          style="@style/ExoStyledControls.Button.Bottom"/>
++
+       <ImageButton android:id="@+id/exo_vr"
+           style="@style/ExoStyledControls.Button.Bottom.VR"/>
+ 
+@@ -131,9 +135,6 @@
+ 
+     <include layout="@layout/exo_player_control_rewind_button" />
+ 
+-    <ImageButton android:id="@+id/exo_play_pause"
+-        style="@style/ExoStyledControls.Button.Center.PlayPause"/>
+-
+     <ProgressBar android:id="@+id/loading"
+         style="?android:attr/progressBarStyle"
+         android:layout_width="wrap_content"
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
 index 511466a..84ad117 100644
 --- a/app/src/main/res/values/strings.xml
