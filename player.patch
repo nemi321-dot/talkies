@@ -12,7 +12,7 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..759b2fe 100644
+index 97673c7..ce1afdb 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -308,6 +308,10 @@ public class PlayerActivity extends Activity {
@@ -26,7 +26,19 @@ index 97673c7..759b2fe 100644
                  if (bundle != null) {
                      intentReturnResult = bundle.getBoolean(API_RETURN_RESULT);
  
-@@ -1230,7 +1234,13 @@ public class PlayerActivity extends Activity {
+@@ -619,6 +623,11 @@ public class PlayerActivity extends Activity {
+ 
+         controls.addView(buttonOpen);
+         controls.addView(exoSubtitle);
++        final ImageButton buttonTitulky = new ImageButton(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
++        buttonTitulky.setImageDrawable(exoSettings.getDrawable().getConstantState().newDrawable().mutate());
++        buttonTitulky.setContentDescription("Nastavení titulků");
++        buttonTitulky.setOnClickListener(v -> TitulkyFetcher.showSettings(this));
++        controls.addView(buttonTitulky);
+         controls.addView(buttonAspectRatio);
+         if (Utils.isPiPSupported(this) && buttonPiP != null) {
+             controls.addView(buttonPiP);
+@@ -1230,7 +1239,13 @@ public class PlayerActivity extends Activity {
  
          ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
                  .setTrackSelector(trackSelector)
@@ -41,12 +53,28 @@ index 97673c7..759b2fe 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
+@@ -1813,6 +1828,7 @@ public class PlayerActivity extends Activity {
+ 
+             subtitleView.setFractionalTextSize(size);
+         }
++        TitulkyFetcher.applyStyle(this);
+     }
+ 
+     void updateSubtitleViewMargin() {
+@@ -1970,6 +1986,7 @@ public class PlayerActivity extends Activity {
+             subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
+         }
+         setSubtitleTextSize();
++        TitulkyFetcher.applyStyle(this);
+     }
+ 
+     void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..707f949
+index 0000000..4e2e881
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,543 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -252,6 +280,13 @@ index 0000000..707f949
 +            return;
 +        }
 +
++        synchronized (TitulkyFetcher.class) {
++            ORIGINALS.clear();
++            ORIGINALS.addAll(configs);
++            delayMs = 0;
++            fpsFactor = 1.0;
++            version++;
++        }
 +        final String info = found[1] + (series ? " S" + season + "E" + episode : (found[2] != null ? " (" + found[2] + ")" : ""));
 +        final int count = configs.size();
 +        activity.runOnUiThread(() -> apply(configs, info, count, 0));
@@ -281,6 +316,202 @@ index 0000000..707f949
 +                .setSelectUndeterminedTextLanguage(false)
 +                .build());
 +        Toast.makeText(activity, "Titulky: " + info + " – " + count + "×", Toast.LENGTH_LONG).show();
++        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> autoFps(activity), 8000);
++    }
++
++    // ---------------------------------------------------------------- subtitle settings
++
++    static final List<MediaItem.SubtitleConfiguration> ORIGINALS = new ArrayList<>();
++    static long delayMs = 0;
++    static double fpsFactor = 1.0;
++    static int version = 0;
++
++    static android.content.SharedPreferences prefs(android.content.Context c) {
++        return c.getSharedPreferences("titulky", android.content.Context.MODE_PRIVATE);
++    }
++
++    /** Always white text, black outline, no background box; size and height from our prefs. */
++    static void applyStyle(PlayerActivity a) {
++        androidx.media3.ui.SubtitleView v = a.playerView == null ? null : a.playerView.getSubtitleView();
++        if (v == null) return;
++        android.content.SharedPreferences p = prefs(a);
++        v.setStyle(new androidx.media3.ui.CaptionStyleCompat(android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT,
++                android.graphics.Color.TRANSPARENT, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK,
++                android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, a.mPrefs.subtitleStyleBold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL)));
++        v.setApplyEmbeddedStyles(false);
++        v.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * p.getInt("size", 100) / 100f);
++        v.setBottomPaddingFraction(p.getInt("pos", 5) / 100f);
++    }
++
++    private static final Pattern SRT_TIME = Pattern.compile("(\\d{1,2}):(\\d{2}):(\\d{2})[,.](\\d{3})");
++
++    private static String shiftSrt(String text, double factor, long delay) {
++        Matcher m = SRT_TIME.matcher(text);
++        StringBuffer out = new StringBuffer();
++        while (m.find()) {
++            long t = ((Long.parseLong(m.group(1)) * 60 + Long.parseLong(m.group(2))) * 60 + Long.parseLong(m.group(3))) * 1000 + Long.parseLong(m.group(4));
++            t = Math.max(0, Math.round(t * factor) + delay);
++            m.appendReplacement(out, String.format(Locale.ROOT, "%02d:%02d:%02d,%03d", t / 3600000, t / 60000 % 60, t / 1000 % 60, t % 1000));
++        }
++        m.appendTail(out);
++        return out.toString();
++    }
++
++    private static long lastCueMs(File f) {
++        try {
++            String text = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
++            Matcher m = SRT_TIME.matcher(text);
++            long last = 0;
++            while (m.find()) {
++                last = ((Long.parseLong(m.group(1)) * 60 + Long.parseLong(m.group(2))) * 60 + Long.parseLong(m.group(3))) * 1000 + Long.parseLong(m.group(4));
++            }
++            return last;
++        } catch (Exception e) {
++            return 0;
++        }
++    }
++
++    /** Re-time our subtitles (delay / fps) and hand them to the player again. */
++    static void retime(PlayerActivity a) {
++        if (PlayerActivity.player == null || ORIGINALS.isEmpty()) return;
++        MediaItem item = PlayerActivity.player.getCurrentMediaItem();
++        if (item == null) return;
++        version++;
++        List<MediaItem.SubtitleConfiguration> all = new ArrayList<>();
++        File dir = new File(a.getCacheDir(), "titulky");
++        int selected = selectedIndex();
++        for (int i = 0; i < ORIGINALS.size(); i++) {
++            MediaItem.SubtitleConfiguration c = ORIGINALS.get(i);
++            Uri uri = c.uri;
++            if (MimeTypes.APPLICATION_SUBRIP.equals(c.mimeType) && (delayMs != 0 || fpsFactor != 1.0)) {
++                try {
++                    String text = new String(java.nio.file.Files.readAllBytes(new File(c.uri.getPath()).toPath()), "UTF-8");
++                    File f = new File(dir, "adj" + i + "_" + version + ".srt");
++                    try (FileOutputStream out = new FileOutputStream(f)) {
++                        out.write(shiftSrt(text, fpsFactor, delayMs).getBytes("UTF-8"));
++                    }
++                    uri = Uri.fromFile(f);
++                } catch (Exception ignored) {
++                }
++            }
++            MediaItem.SubtitleConfiguration.Builder b = c.buildUpon().setUri(uri).setId("titulky" + i + "_" + version)
++                    .setSelectionFlags(i == selected ? C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED : 0);
++            all.add(b.build());
++        }
++        if (item.localConfiguration != null) {
++            for (MediaItem.SubtitleConfiguration c : item.localConfiguration.subtitleConfigurations) {
++                if (c.id == null || !c.id.startsWith("titulky")) all.add(c);
++            }
++        }
++        long pos = PlayerActivity.player.getCurrentPosition();
++        boolean playing = PlayerActivity.player.getPlayWhenReady();
++        PlayerActivity.player.setMediaItem(item.buildUpon().setSubtitleConfigurations(all).build(), pos);
++        PlayerActivity.player.prepare();
++        PlayerActivity.player.setPlayWhenReady(playing);
++    }
++
++    /** Index (in ORIGINALS) of the subtitle track currently shown, by label. */
++    private static int selectedIndex() {
++        try {
++            for (androidx.media3.common.Tracks.Group g : PlayerActivity.player.getCurrentTracks().getGroups()) {
++                if (g.getType() != C.TRACK_TYPE_TEXT || !g.isSelected()) continue;
++                for (int t = 0; t < g.length; t++) {
++                    if (!g.isTrackSelected(t)) continue;
++                    String label = g.getTrackFormat(t).label;
++                    for (int i = 0; i < ORIGINALS.size(); i++) {
++                        if (label != null && label.equals(ORIGINALS.get(i).label)) return i;
++                    }
++                }
++            }
++        } catch (Exception ignored) {
++        }
++        return 0;
++    }
++
++    /** Subtitles that run past the end of the video were made for the slower 23.976 fps release. */
++    static void autoFps(PlayerActivity a) {
++        if (PlayerActivity.player == null || ORIGINALS.isEmpty() || fpsFactor != 1.0) return;
++        long dur = PlayerActivity.player.getDuration();
++        if (dur <= 0 || dur == C.TIME_UNSET) return;
++        File f = new File(ORIGINALS.get(selectedIndex()).uri.getPath());
++        long last = lastCueMs(f);
++        double ratio = (double) last / dur;
++        if (ratio > 1.02 && ratio < 1.08) {
++            fpsFactor = 23.976 / 25.0;
++            retime(a);
++            Toast.makeText(a, "Titulky byly na 23,976 fps, video má 25 fps – převedeno", Toast.LENGTH_LONG).show();
++        }
++    }
++
++    static String fpsLabel() {
++        if (fpsFactor == 1.0) return "Snímkování: beze změny";
++        return fpsFactor < 1 ? "Snímkování: 23,976 → 25" : "Snímkování: 25 → 23,976";
++    }
++
++    static void showSettings(PlayerActivity a) {
++        android.content.SharedPreferences p = prefs(a);
++        LinearLayoutHolder h = new LinearLayoutHolder(a);
++        float fps = 0;
++        if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null)
++            fps = PlayerActivity.player.getVideoFormat().frameRate;
++        h.info(fps > 0 ? String.format(Locale.ROOT, "Video: %.3f fps", fps).replace('.', ',') : "Video: fps neznámé");
++        h.row(() -> "Posun: " + String.format(Locale.ROOT, "%+.1f s", delayMs / 1000.0).replace('.', ','),
++                () -> { delayMs -= 500; retime(a); }, () -> { delayMs += 500; retime(a); });
++        h.row(TitulkyFetcher::fpsLabel,
++                () -> { fpsFactor = fpsFactor == 1.0 ? 23.976 / 25.0 : fpsFactor < 1 ? 25.0 / 23.976 : 1.0; retime(a); },
++                () -> { fpsFactor = fpsFactor == 1.0 ? 25.0 / 23.976 : fpsFactor > 1 ? 23.976 / 25.0 : 1.0; retime(a); });
++        h.row(() -> "Velikost: " + p.getInt("size", 100) + " %",
++                () -> { p.edit().putInt("size", Math.max(50, p.getInt("size", 100) - 10)).apply(); applyStyle(a); },
++                () -> { p.edit().putInt("size", Math.min(250, p.getInt("size", 100) + 10)).apply(); applyStyle(a); });
++        h.row(() -> "Výška: " + p.getInt("pos", 5) + " %",
++                () -> { p.edit().putInt("pos", Math.max(0, p.getInt("pos", 5) - 1)).apply(); applyStyle(a); },
++                () -> { p.edit().putInt("pos", Math.min(40, p.getInt("pos", 5) + 1)).apply(); applyStyle(a); });
++        new android.app.AlertDialog.Builder(a)
++                .setTitle("Nastavení titulků")
++                .setView(h.root)
++                .setPositiveButton("Hotovo", null)
++                .show();
++    }
++
++    /** Rows of [ − ] label [ + ] that work with the TV remote. */
++    static class LinearLayoutHolder {
++        final android.widget.LinearLayout root;
++        private final android.content.Context c;
++
++        LinearLayoutHolder(android.content.Context c) {
++            this.c = c;
++            root = new android.widget.LinearLayout(c);
++            root.setOrientation(android.widget.LinearLayout.VERTICAL);
++            int pad = (int) (16 * c.getResources().getDisplayMetrics().density);
++            root.setPadding(pad, pad / 2, pad, 0);
++        }
++
++        void info(String text) {
++            android.widget.TextView t = new android.widget.TextView(c);
++            t.setText(text);
++            t.setTextSize(16);
++            root.addView(t);
++        }
++
++        void row(java.util.function.Supplier<String> label, Runnable minus, Runnable plus) {
++            android.widget.LinearLayout r = new android.widget.LinearLayout(c);
++            r.setOrientation(android.widget.LinearLayout.HORIZONTAL);
++            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
++            android.widget.Button m = new android.widget.Button(c);
++            m.setText("−");
++            android.widget.TextView t = new android.widget.TextView(c);
++            t.setText(label.get());
++            t.setTextSize(18);
++            t.setGravity(android.view.Gravity.CENTER);
++            android.widget.Button pl = new android.widget.Button(c);
++            pl.setText("+");
++            m.setOnClickListener(v -> { minus.run(); t.setText(label.get()); });
++            pl.setOnClickListener(v -> { plus.run(); t.setText(label.get()); });
++            r.addView(m, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
++            r.addView(t, new android.widget.LinearLayout.LayoutParams(0, -2, 4));
++            r.addView(pl, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
++            root.addView(r);
++        }
 +    }
 +
 +    private static String addonName(OkHttpClient client, String base) {
