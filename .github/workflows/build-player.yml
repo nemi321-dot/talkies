@@ -18,6 +18,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - run: mkdir -p ~/.android && cp talkies/player-debug.keystore ~/.android/debug.keystore
       - run: cd player && git apply ../talkies/player.patch && chmod +x gradlew && ./gradlew assembleLatestUniversalDebug -PabiFilter=armeabi-v7a
       - uses: actions/upload-artifact@v4
         with:
