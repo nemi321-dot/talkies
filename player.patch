@@ -12,7 +12,7 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..208759f 100644
+index 97673c7..759b2fe 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -308,6 +308,10 @@ public class PlayerActivity extends Activity {
@@ -26,6 +26,21 @@ index 97673c7..208759f 100644
                  if (bundle != null) {
                      intentReturnResult = bundle.getBoolean(API_RETURN_RESULT);
  
+@@ -1230,7 +1234,13 @@ public class PlayerActivity extends Activity {
+ 
+         ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
+                 .setTrackSelector(trackSelector)
+-                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, extractorsFactory));
++                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, extractorsFactory))
++                // High-bitrate 4K REMUX over HTTP: wait for more data after a seek so playback does not stutter
++                .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
++                        .setBufferDurationsMs(30_000, 60_000, 6_000, 10_000)
++                        .setTargetBufferBytes(220 * 1024 * 1024)
++                        .setPrioritizeTimeOverSizeThresholds(false)
++                        .build());
+ 
+         if (haveMedia && isNetworkUri) {
+             if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
 index 0000000..707f949
