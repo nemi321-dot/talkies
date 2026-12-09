@@ -1,0 +1,386 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 3dae274..69a6cb4 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -9,7 +9,7 @@ android {
+ 
+     defaultConfig {
+         def abiFilter = project.findProperty("abiFilter")
+-        applicationId "com.brouken.player"
++        applicationId "com.brouken.player.titulky"
+         minSdkVersion 24
+         targetSdkVersion 36
+         versionCode 221
+diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
+index 97673c7..208759f 100644
+--- a/app/src/main/java/com/brouken/player/PlayerActivity.java
++++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
+@@ -308,6 +308,10 @@ public class PlayerActivity extends Activity {
+                     searchSubtitles();
+                 }
+ 
++                if (apiSubs.isEmpty() && Utils.isSupportedNetworkUri(uri)) {
++                    new TitulkyFetcher(this, uri, apiTitle).start();
++                }
++
+                 if (bundle != null) {
+                     intentReturnResult = bundle.getBoolean(API_RETURN_RESULT);
+ 
+diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
+new file mode 100644
+index 0000000..707f949
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
+@@ -0,0 +1,340 @@
++package com.brouken.player;
++
++import android.net.Uri;
++import android.util.Log;
++import android.widget.Toast;
++
++import androidx.media3.common.C;
++import androidx.media3.common.MediaItem;
++import androidx.media3.common.MimeTypes;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.net.URLDecoder;
++import java.net.URLEncoder;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.concurrent.TimeUnit;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.Response;
++import okhttp3.ResponseBody;
++
++/**
++ * Downloads Czech subtitles from the user's titulky.com Stremio addon for a stream opened from Stremio.
++ * Stremio only passes the stream URL (with ?name=Title), so the IMDb id is found via the Cinemeta search
++ * using the title plus the year / SxxEyy parsed from the stream's file name.
++ * The addon base URL (contains a private key) is read from files/titulky.txt in the app's external files dir.
++ */
++class TitulkyFetcher {
++
++    private static final String TAG = "Titulky";
++    private static final int MAX_SUBS = 6;
++
++    private final PlayerActivity activity;
++    private final Uri mediaUri;
++    private final String title;
++
++    TitulkyFetcher(PlayerActivity activity, Uri mediaUri, String title) {
++        this.activity = activity;
++        this.mediaUri = mediaUri;
++        this.title = title;
++    }
++
++    /** One addon base URL per line (…/manifest.json allowed). */
++    static List<String> readBases(PlayerActivity activity) {
++        List<String> out = new ArrayList<>();
++        try {
++            File dir = activity.getExternalFilesDir(null);
++            if (dir == null) return out;
++            File f = new File(dir, "titulky.txt");
++            if (!f.exists() || f.length() > 16384) return out;
++            byte[] b = new byte[(int) f.length()];
++            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
++                int n = in.read(b);
++                if (n <= 0) return out;
++                for (String line : new String(b, 0, n, "UTF-8").split("[\\r\\n]+")) {
++                    String s = line.trim();
++                    if (s.endsWith("/manifest.json")) s = s.substring(0, s.length() - "/manifest.json".length());
++                    while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
++                    if (s.startsWith("http")) out.add(s);
++                }
++            }
++        } catch (Exception ignored) {
++        }
++        return out;
++    }
++
++    void start() {
++        final List<String> bases = readBases(activity);
++        if (bases.isEmpty()) return;
++        new Thread(() -> {
++            try {
++                run(bases);
++            } catch (Exception e) {
++                Log.w(TAG, "failed: " + e);
++                toast("Titulky: chyba (" + e.getClass().getSimpleName() + ")");
++            }
++        }).start();
++    }
++
++    private void run(List<String> bases) throws Exception {
++        OkHttpClient client = new OkHttpClient.Builder()
++                .connectTimeout(10, TimeUnit.SECONDS)
++                .readTimeout(15, TimeUnit.SECONDS)
++                .followRedirects(true)
++                .build();
++
++        String name = title;
++        if (name == null || name.isEmpty()) name = mediaUri.getQueryParameter("name");
++        String fileName = resolveFileName(client);
++        Log.d(TAG, "title=" + name + " file=" + fileName);
++
++        String probe = (fileName != null ? fileName : "") + " " + (name != null ? name : "");
++        int season = -1, episode = -1;
++        Matcher se = Pattern.compile("(?i)\\bS(\\d{1,2})[ ._-]?E(\\d{1,3})\\b").matcher(probe);
++        if (se.find()) {
++            season = Integer.parseInt(se.group(1));
++            episode = Integer.parseInt(se.group(2));
++        } else {
++            Matcher x = Pattern.compile("(?i)\\b(\\d{1,2})x(\\d{2,3})\\b").matcher(probe);
++            if (x.find()) {
++                season = Integer.parseInt(x.group(1));
++                episode = Integer.parseInt(x.group(2));
++            }
++        }
++        boolean series = season > 0;
++        String year = null;
++        if (fileName != null) {
++            Matcher y = Pattern.compile("(?<![0-9])(19[2-9][0-9]|20[0-4][0-9])(?![0-9])").matcher(fileName);
++            if (y.find()) year = y.group(1);
++        }
++
++        String query = cleanTitle(name);
++        if ((query == null || query.isEmpty()) && fileName != null) query = titleFromFileName(fileName);
++        if (query == null || query.isEmpty()) {
++            toast("Titulky: neznám název filmu");
++            return;
++        }
++        if (series) query = query.replaceAll("(?i)\\s*S\\d{1,2}\\s*E\\d{1,3}.*$", "").trim();
++
++        String type = series ? "series" : "movie";
++        String[] found = findImdb(client, type, query, year);
++        if (found == null && !series) {
++            found = findImdb(client, "series", query, year);
++            if (found != null) type = "series";
++        }
++        if (found == null) {
++            toast("Titulky: nenašel jsem „" + query + "“");
++            return;
++        }
++        String id = found[0];
++        String videoId = series && season > 0 ? id + ":" + season + ":" + episode : id;
++
++        File dir = new File(activity.getCacheDir(), "titulky");
++        if (dir.exists()) {
++            File[] old = dir.listFiles();
++            if (old != null) for (File f : old) f.delete();
++        } else {
++            dir.mkdirs();
++        }
++
++        List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
++        int n = 0;
++        for (String base : bases) {
++            String addon = addonName(client, base);
++            JSONArray arr;
++            try {
++                arr = new JSONObject(get(client, base + "/subtitles/" + type + "/" + videoId + ".json")).optJSONArray("subtitles");
++            } catch (Exception e) {
++                Log.w(TAG, addon + ": " + e);
++                continue;
++            }
++            if (arr == null) continue;
++            List<JSONObject> subs = new ArrayList<>();
++            for (String want : new String[]{"cs", "cz", "sk", "slk", "slo", ""}) {
++                for (int i = 0; i < arr.length(); i++) {
++                    JSONObject s = arr.getJSONObject(i);
++                    String lang = s.optString("lang", "").toLowerCase(Locale.ROOT);
++                    if ((want.isEmpty() || lang.startsWith(want)) && !subs.contains(s)) subs.add(s);
++                }
++            }
++            int perAddon = 0;
++            for (JSONObject s : subs) {
++                if (perAddon >= MAX_SUBS) break;
++                String url = s.optString("url", null);
++                if (url == null) continue;
++                byte[] body;
++                try {
++                    body = getBytes(client, url);
++                } catch (Exception e) {
++                    continue;
++                }
++                if (body == null || body.length < 20 || body.length > 3_000_000) continue;
++                String lang = s.optString("lang", "cs").toLowerCase(Locale.ROOT);
++                boolean sk = lang.startsWith("sk") || lang.startsWith("sl");
++                String mime = guessMime(body);
++                File f = new File(dir, "sub" + n + (MimeTypes.TEXT_SSA.equals(mime) ? ".ass" : MimeTypes.TEXT_VTT.equals(mime) ? ".vtt" : ".srt"));
++                try (FileOutputStream out = new FileOutputStream(f)) {
++                    out.write(body);
++                }
++                String label = addon + " " + (sk ? "SK" : lang.startsWith("c") ? "CZ" : lang.toUpperCase(Locale.ROOT)) + " " + (perAddon + 1);
++                MediaItem.SubtitleConfiguration.Builder b = new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f))
++                        .setMimeType(mime)
++                        .setLanguage(sk ? "sk" : lang.startsWith("c") ? "cs" : lang)
++                        .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
++                        .setLabel(label)
++                        .setId("titulky" + n);
++                if (n == 0) b.setSelectionFlags(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED);
++                configs.add(b.build());
++                n++;
++                perAddon++;
++            }
++        }
++        if (configs.isEmpty()) {
++            toast("Titulky: nic pro " + found[1] + (series ? " S" + season + "E" + episode : ""));
++            return;
++        }
++
++        final String info = found[1] + (series ? " S" + season + "E" + episode : (found[2] != null ? " (" + found[2] + ")" : ""));
++        final int count = configs.size();
++        activity.runOnUiThread(() -> apply(configs, info, count, 0));
++    }
++
++    private void apply(List<MediaItem.SubtitleConfiguration> configs, String info, int count, int attempt) {
++        if (activity.isFinishing()) return;
++        MediaItem item = PlayerActivity.player == null ? null : PlayerActivity.player.getCurrentMediaItem();
++        if (item == null) {
++            if (attempt < 20) new android.os.Handler(android.os.Looper.getMainLooper())
++                    .postDelayed(() -> apply(configs, info, count, attempt + 1), 1000);
++            return;
++        }
++        List<MediaItem.SubtitleConfiguration> all = new ArrayList<>(configs);
++        if (item.localConfiguration != null) {
++            for (MediaItem.SubtitleConfiguration c : item.localConfiguration.subtitleConfigurations) {
++                if (c.id == null || !c.id.startsWith("titulky")) all.add(c);
++            }
++        }
++        long pos = PlayerActivity.player.getCurrentPosition();
++        boolean playing = PlayerActivity.player.getPlayWhenReady();
++        PlayerActivity.player.setMediaItem(item.buildUpon().setSubtitleConfigurations(all).build(), pos);
++        PlayerActivity.player.prepare();
++        PlayerActivity.player.setPlayWhenReady(playing);
++        PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
++                .setPreferredTextLanguage(configs.get(0).language)
++                .setSelectUndeterminedTextLanguage(false)
++                .build());
++        Toast.makeText(activity, "Titulky: " + info + " – " + count + "×", Toast.LENGTH_LONG).show();
++    }
++
++    private static String addonName(OkHttpClient client, String base) {
++        try {
++            String n = new JSONObject(get(client, base + "/manifest.json")).optString("name", "");
++            if (!n.isEmpty()) return n.length() > 16 ? n.substring(0, 16) : n;
++        } catch (Exception ignored) {
++        }
++        return Uri.parse(base).getHost();
++    }
++
++    /** File name of the stream: from Content-Disposition, or the last path segment after redirects. */
++    private String resolveFileName(OkHttpClient client) {
++        try {
++            Request req = new Request.Builder().url(mediaUri.toString()).header("Range", "bytes=0-0").build();
++            try (Response r = client.newCall(req).execute()) {
++                String cd = r.header("Content-Disposition");
++                if (cd != null) {
++                    Matcher m = Pattern.compile("(?i)filename\\*?=(?:UTF-8'')?\"?([^\";]+)").matcher(cd);
++                    if (m.find()) return URLDecoder.decode(m.group(1), "UTF-8");
++                }
++                String last = Uri.parse(r.request().url().toString()).getLastPathSegment();
++                if (last != null && last.contains(".")) return last;
++            }
++        } catch (Exception e) {
++            Log.w(TAG, "filename: " + e);
++        }
++        String last = mediaUri.getLastPathSegment();
++        return last != null && last.contains(".") ? last : null;
++    }
++
++    private static String cleanTitle(String t) {
++        if (t == null) return null;
++        t = t.replaceAll("\\s*\\((19|20)\\d\\d\\)\\s*$", "").trim();
++        return t;
++    }
++
++    private static String titleFromFileName(String f) {
++        String s = f.replaceAll("\\.[A-Za-z0-9]{2,4}$", "").replaceAll("[._]", " ");
++        Matcher m = Pattern.compile("^(.*?)\\s+(?:\\(?(19|20)\\d\\d\\)?|S\\d{1,2}E\\d{1,3}|2160p|1080p|720p)\\b", Pattern.CASE_INSENSITIVE).matcher(s);
++        return (m.find() ? m.group(1) : s).trim();
++    }
++
++    /** @return {imdbId, name, year} */
++    private String[] findImdb(OkHttpClient client, String type, String query, String year) throws Exception {
++        String q = URLEncoder.encode(query, "UTF-8").replace("+", "%20");
++        String json = get(client, "https://v3-cinemeta.strem.io/catalog/" + type + "/top/search=" + q + ".json");
++        JSONArray metas = new JSONObject(json).optJSONArray("metas");
++        if (metas == null || metas.length() == 0) return null;
++        String norm = normalize(query);
++        JSONObject best = null;
++        int bestScore = -1;
++        for (int i = 0; i < Math.min(metas.length(), 15); i++) {
++            JSONObject m = metas.getJSONObject(i);
++            String id = m.optString("imdb_id", m.optString("id", ""));
++            if (!id.startsWith("tt")) continue;
++            String info = m.optString("releaseInfo", m.optString("year", ""));
++            int score = 0;
++            if (normalize(m.optString("name", "")).equals(norm)) score += 2;
++            if (year != null && info.startsWith(year)) score += 3;
++            else if (year != null && info.length() >= 4 && info.substring(0, 4).matches("\\d{4}")) {
++                int d = Math.abs(Integer.parseInt(info.substring(0, 4)) - Integer.parseInt(year));
++                if (d == 1) score += 1;
++            }
++            if (score > bestScore) {
++                bestScore = score;
++                best = m;
++            }
++        }
++        if (best == null) return null;
++        if (year != null && bestScore < 3 && type.equals("movie") && bestScore < 2) return null;
++        String id = best.optString("imdb_id", best.optString("id"));
++        String info = best.optString("releaseInfo", null);
++        return new String[]{id, best.optString("name", query), info != null && info.length() >= 4 ? info.substring(0, 4) : null};
++    }
++
++    private static String normalize(String s) {
++        return s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
++    }
++
++    private static String guessMime(byte[] b) {
++        String head = new String(b, 0, Math.min(b.length, 400)).trim();
++        if (head.startsWith("﻿")) head = head.substring(1);
++        if (head.startsWith("WEBVTT")) return MimeTypes.TEXT_VTT;
++        if (head.startsWith("[Script Info]")) return MimeTypes.TEXT_SSA;
++        return MimeTypes.APPLICATION_SUBRIP;
++    }
++
++    private static String get(OkHttpClient client, String url) throws Exception {
++        byte[] b = getBytes(client, url);
++        return b == null ? "{}" : new String(b, "UTF-8");
++    }
++
++    private static byte[] getBytes(OkHttpClient client, String url) throws Exception {
++        Request req = new Request.Builder().url(url).header("User-Agent", "JustPlayerTitulky").build();
++        try (Response r = client.newCall(req).execute()) {
++            if (!r.isSuccessful()) return null;
++            ResponseBody body = r.body();
++            return body == null ? null : body.bytes();
++        }
++    }
++
++    private void toast(String text) {
++        activity.runOnUiThread(() -> Toast.makeText(activity, text, Toast.LENGTH_LONG).show());
++    }
++}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 511466a..84ad117 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">Just Player</string>
++    <string name="app_name" translatable="false">Just Player Titulky</string>
+     <string name="video_resize_fit">Fit</string>
+     <string name="video_resize_crop">Crop</string>
+     <string name="video_orientation_video">Video orientation</string>
