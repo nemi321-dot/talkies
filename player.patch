@@ -12,7 +12,7 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..ce1afdb 100644
+index 97673c7..f8c1a56 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -308,6 +308,10 @@ public class PlayerActivity extends Activity {
@@ -38,6 +38,15 @@ index 97673c7..ce1afdb 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
+@@ -660,7 +669,7 @@ public class PlayerActivity extends Activity {
+                 }
+ 
+                 if (controllerVisible && playerView.isControllerFullyVisible()) {
+-                    if (mPrefs.firstRun) {
++                    if (false && mPrefs.firstRun) { // no onboarding overlay
+                         TapTargetView.showFor(PlayerActivity.this,
+                                 TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
+                                         .outerCircleColor(R.color.green)
 @@ -1230,7 +1239,13 @@ public class PlayerActivity extends Activity {
  
          ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
