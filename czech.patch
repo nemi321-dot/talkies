@@ -2786,7 +2786,7 @@ index d1eca59..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/Trending.java b/app/src/main/java/com/techpp/glass/Trending.java
-index f90fdbc..a9bdacc 100644
+index f90fdbc..9dd25f8 100644
 --- a/app/src/main/java/com/techpp/glass/Trending.java
 +++ b/app/src/main/java/com/techpp/glass/Trending.java
 @@ -21,76 +21,109 @@ import java.net.HttpURLConnection;
@@ -2895,7 +2895,7 @@ index f90fdbc..a9bdacc 100644
 -        {"paramount", "com.cbs.ott", "Paramount+"},
 -        {"crunchyroll", "com.crunchyroll.crunchyroid", "Crunchyroll"},
 -        {"mubi", "com.mubi", "MUBI"},
-+    private static final int CACHE_VERSION = 20;
++    private static final int CACHE_VERSION = 21;
 +    /** Scores and lists from the ČSFD "Filmový tip" app (tools/tv_export.py), updated weekly. */
 +    private static final String CSFD_URL = "https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/csfd.json";
 +    /** IMDb id -> [tip % or -1, my stars or 0], from the last refresh. */
@@ -3089,7 +3089,7 @@ index f90fdbc..a9bdacc 100644
          prefs.edit().putLong("try_at", now).apply();
          running = true;
          worker.execute(() -> {
-@@ -213,244 +284,710 @@ final class Trending {
+@@ -213,244 +284,719 @@ final class Trending {
      private void fetch(String key) throws Exception {
          if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
          long started = System.currentTimeMillis();
@@ -3125,6 +3125,9 @@ index f90fdbc..a9bdacc 100644
 +        List<String[]> tmdbLists = tmdbLists();
 +        if (key != null) for (String[] t : tmdbLists) firstPages.add(net.submit(() -> get(key, tmdbList(t[0], 1))));
 +        Map<String, List<Pick>> byTab = new HashMap<>();
++        // 1a. The ČSFD tabs first: tips, want-to-see, a random 30 of the 4★+ titles to see again, and my ratings
++        //     (used below to leave seen films out of the new / popular / cinema tabs).
++        csfdTabs(byTab);
 +        int ok = 0;
 +        int lastYear = java.time.LocalDate.now().getYear() - 1;
 +        for (int i = 0; i < CATALOGS.length; i++) {
@@ -3142,7 +3145,7 @@ index f90fdbc..a9bdacc 100644
 +            for (int j = 0; j < metas.length() && tab.size() < PER_CATALOG; j++) {
 +                JSONObject m = metas.optJSONObject(j);
 +                Pick p = m == null ? null : fromCinemeta(m, CATALOGS[i][0], CATALOGS[i][1]);
-+                if (p == null || (recentOnly && !fromYear(p.year, lastYear))) continue;
++                if (p == null || (recentOnly && !fromYear(p.year, lastYear)) || seenFilm(CATALOGS[i][0], p)) continue;
 +                tab.add(p);
 +            }
 +            byTab.put(CATALOGS[i][0], tab);
@@ -3153,8 +3156,6 @@ index f90fdbc..a9bdacc 100644
 -            o.put(kind + "_genres", get(key, "/genre/" + kind + "/list?language=en").getJSONArray("genres"));
 -            o.put(kind + "_providers", get(key, "/watch/providers/" + kind + "?watch_region=" + region).getJSONArray("results"));
 +
-+        // 1b. The ČSFD tabs: tips, want-to-see and a random 30 of the 4★+ titles to see again.
-+        csfdTabs(byTab);
 +
 +        // 2. The TMDB lists: titles with a backdrop, and more pages (up to 2, kids' 3) while there are too few.
 +        Map<String, List<JSONObject>> tmdbItems = new HashMap<>();
@@ -3236,13 +3237,35 @@ index f90fdbc..a9bdacc 100644
 +                // Kids: a few spare titles, for those Netflix CZ turns out not to have (see netflixIds).
 +                if (list.size() >= (kids(l[0]) ? PER_CATALOG + 10 : PER_CATALOG)) break;
 +                Pick p = fromTmdb(r, l[1], l[2], details.get(detailsPath(l[2], r.optInt("id", 0))));
-+                if (p == null) continue;
++                if (p == null || seenFilm(l[0], p)) continue;
 +                list.add(p);
 +                String meta = CINEMETA_META + p.kind + "/" + p.imdb + ".json";
 +                if (!ratings.containsKey(meta)) ratings.put(meta, net.submit(() -> getUrl(meta, null)));
              }
 +            byList.put(l[0], list);
 +            Log.i(TAG, l[0] + ": " + list.size() + " titles (TMDB)");
++        }
++        for (List<Pick> list : byList.values()) {
++            for (Pick p : list) {
++                Future<JSONObject> f = ratings.get(CINEMETA_META + p.kind + "/" + p.imdb + ".json");
++                if (f == null) continue;
++                try {
++                    String r = rating(str(f.get().optJSONObject("meta"), "imdbRating"), "IMDb");
++                    if (!r.isEmpty()) p.rating = r;  // else TMDB's from applyTmdb, when it has enough votes
++                } catch (ExecutionException e) {
++                    Log.w(TAG, "No Cinemeta rating for " + p.imdb + ": " + e.getCause());
++                }
++            }
++        }
++        // 5. Kids: each title's Netflix id, so OK opens it in Netflix; titles Netflix CZ doesn't have are dropped.
++        netflixIds(byList);
++        byTab.putAll(byList);  // each TMDB list is its own tab
++        for (List<Pick> list : byTab.values()) list.removeIf(p -> seenFilm(p.tab, p));
++
++        List<Pick> picks = new ArrayList<>();
++        for (String tab : ORDER) {
++            List<Pick> list = byTab.get(tab);
++            if (list != null) picks.addAll(list);
          }
 -        Log.i(TAG, "Matched " + services.size() + " TMDB services to installed apps");
 -        if (services.isEmpty()) { save(new ArrayList<>()); return; }
@@ -3282,27 +3305,6 @@ index f90fdbc..a9bdacc 100644
 -
 -        List<Pick> picks = new ArrayList<>(trend);
 -        picks.addAll(india);
-+        for (List<Pick> list : byList.values()) {
-+            for (Pick p : list) {
-+                Future<JSONObject> f = ratings.get(CINEMETA_META + p.kind + "/" + p.imdb + ".json");
-+                if (f == null) continue;
-+                try {
-+                    String r = rating(str(f.get().optJSONObject("meta"), "imdbRating"), "IMDb");
-+                    if (!r.isEmpty()) p.rating = r;  // else TMDB's from applyTmdb, when it has enough votes
-+                } catch (ExecutionException e) {
-+                    Log.w(TAG, "No Cinemeta rating for " + p.imdb + ": " + e.getCause());
-+                }
-+            }
-+        }
-+        // 5. Kids: each title's Netflix id, so OK opens it in Netflix; titles Netflix CZ doesn't have are dropped.
-+        netflixIds(byList);
-+        byTab.putAll(byList);  // each TMDB list is its own tab
-+
-+        List<Pick> picks = new ArrayList<>();
-+        for (String tab : ORDER) {
-+            List<Pick> list = byTab.get(tab);
-+            if (list != null) picks.addAll(list);
-+        }
 +        for (Pick p : picks) p.meta = meta(p);
          save(downloadImages(picks));
      }
@@ -3356,6 +3358,13 @@ index f90fdbc..a9bdacc 100644
 +            byTab.put(t[0], list);
 +            Log.i(TAG, t[0] + ": " + list.size() + " titles (ČSFD)");
 +        }
++    }
++
++    /** New / popular / cinema films already rated on ČSFD (my stars > 0) are left out: they've been seen. */
++    private static boolean seenFilm(String tab, Pick p) {
++        if (!(MOVIES_NEW.equals(tab) || MOVIES_TOP.equals(tab) || CINEMA.equals(tab))) return false;
++        int[] c = p.imdb == null ? null : csfdScore.get(p.imdb);
++        return c != null && c[1] > 0;
      }
  
 -    /** Starts the "where does it stream?" lookups for the next few titles in a queue, so they're ready when needed. */
@@ -3758,11 +3767,50 @@ index f90fdbc..a9bdacc 100644
 +        if (imdb.isEmpty()) imdb = str(o, "imdb_id");
 +        if (!imdb.startsWith("tt")) return null;
 +        if (tab.equals(KIDS_SERIES) && !kidsSeriesAge(o)) return null;
++        Pick p = new Pick();
++        p.imdb = imdb;
++        p.kind = kind.equals("series") ? "series" : "movie";
++        p.tab = tab;
++        p.tmdb = r.optInt("id", 0);
++        try {
++            p.id = Integer.parseInt(imdb.substring(2));
++        } catch (NumberFormatException e) {
++            p.id = imdb.hashCode();
++        }
++        p.title = str(r, p.kind.equals("series") ? "name" : "title");
++        boolean netflix = kids(tab);
++        p.pkg = netflix ? NETFLIX : STREMIO;
++        p.service = netflix ? "Netflix" : "Stremio";
++        p.description = str(r, "overview");
++        applyTmdb(p, o);
++        if (p.image == null) {
++            // The details had no backdrop: the list's.
++            String backdrop = str(r, "backdrop_path");
++            if (backdrop.isEmpty()) return null;
++            p.imageUrl = BACKDROPS + backdrop;
++            p.image = new File(dir, p.kind + "_" + imdb + "_w780.jpg");
++        }
++        return p.title.isEmpty() ? null : p;
++    }
++
++    /** One Cinemeta catalog's titles. */
++    private static JSONArray catalog(String type, String id) throws Exception {
++        JSONObject o = getUrl(CINEMETA + type + "/" + id + ".json", null);
++        JSONArray a = o.optJSONArray("metas");
++        if (a == null) throw new IOException("No metas in " + type + "/" + id);
++        return a;
++    }
++
++    /** A pick from a Cinemeta title, with its English data and background picture; null without a picture. */
++    private Pick fromCinemeta(JSONObject m, String tab, String type) {
++        String imdb = str(m, "id");
++        if (!imdb.startsWith("tt")) return null;
++        String background = str(m, "background");
          Pick p = new Pick();
 -        p.id = o.getInt("id");
 -        p.kind = kind;
 +        p.imdb = imdb;
-+        p.kind = kind.equals("series") ? "series" : "movie";
++        p.kind = type.equals("series") ? "series" : "movie";
          p.tab = tab;
 -        p.lang = o.optString("original_language", "");
 -        p.title = o.optString(kind.equals("tv") ? "name" : "title", "");
@@ -3784,45 +3832,6 @@ index f90fdbc..a9bdacc 100644
 -        if (!posterPath.isEmpty() && !posterPath.equals("null")) {
 -            p.poster = new File(dir, kind + "_" + p.id + "_poster.jpg");
 -            p.posterPath = posterPath;  // the backdrop alone is fine if this fails
-+        p.tmdb = r.optInt("id", 0);
-+        try {
-+            p.id = Integer.parseInt(imdb.substring(2));
-+        } catch (NumberFormatException e) {
-+            p.id = imdb.hashCode();
-+        }
-+        p.title = str(r, p.kind.equals("series") ? "name" : "title");
-+        boolean netflix = kids(tab);
-+        p.pkg = netflix ? NETFLIX : STREMIO;
-+        p.service = netflix ? "Netflix" : "Stremio";
-+        p.description = str(r, "overview");
-+        applyTmdb(p, o);
-+        if (p.image == null) {
-+            // The details had no backdrop: the list's.
-+            String backdrop = str(r, "backdrop_path");
-+            if (backdrop.isEmpty()) return null;
-+            p.imageUrl = BACKDROPS + backdrop;
-+            p.image = new File(dir, p.kind + "_" + imdb + "_w780.jpg");
-         }
-+        return p.title.isEmpty() ? null : p;
-+    }
-+
-+    /** One Cinemeta catalog's titles. */
-+    private static JSONArray catalog(String type, String id) throws Exception {
-+        JSONObject o = getUrl(CINEMETA + type + "/" + id + ".json", null);
-+        JSONArray a = o.optJSONArray("metas");
-+        if (a == null) throw new IOException("No metas in " + type + "/" + id);
-+        return a;
-+    }
-+
-+    /** A pick from a Cinemeta title, with its English data and background picture; null without a picture. */
-+    private Pick fromCinemeta(JSONObject m, String tab, String type) {
-+        String imdb = str(m, "id");
-+        if (!imdb.startsWith("tt")) return null;
-+        String background = str(m, "background");
-+        Pick p = new Pick();
-+        p.imdb = imdb;
-+        p.kind = type.equals("series") ? "series" : "movie";
-+        p.tab = tab;
 +        try {
 +            p.id = Integer.parseInt(imdb.substring(2));
 +        } catch (NumberFormatException e) {
@@ -3849,7 +3858,7 @@ index f90fdbc..a9bdacc 100644
 +        if (!background.isEmpty()) {
 +            p.imageUrl = background;
 +            p.image = new File(dir, p.kind + "_" + imdb + "_cm.jpg");
-+        }
+         }
 +        String poster = str(m, "poster");
 +        if (!poster.isEmpty()) {
 +            // The small size is plenty for the small cards and keeps their memory low.
@@ -3992,7 +4001,7 @@ index f90fdbc..a9bdacc 100644
      }
  
      private void save(List<Pick> picks) throws Exception {
-@@ -458,9 +995,10 @@ final class Trending {
+@@ -458,9 +1004,10 @@ final class Trending {
          JSONArray a = new JSONArray();
          Set<String> keep = new HashSet<>();
          for (Pick p : picks) {
@@ -4006,7 +4015,7 @@ index f90fdbc..a9bdacc 100644
              keep.add(p.image.getName());
              if (p.poster != null) keep.add(p.poster.getName());
          }
-@@ -479,25 +1017,27 @@ final class Trending {
+@@ -479,25 +1026,27 @@ final class Trending {
          }
      }
  
@@ -4044,7 +4053,7 @@ index f90fdbc..a9bdacc 100644
              try (InputStream in = c.getInputStream()) {
                  return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
              }
-@@ -510,15 +1050,22 @@ final class Trending {
+@@ -510,15 +1059,22 @@ final class Trending {
      }
  
      private static void download(String url, File to) throws IOException {
