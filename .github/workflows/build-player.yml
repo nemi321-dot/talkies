@@ -1,0 +1,25 @@
+name: Build Just Player Titulky
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: talkies
+      - uses: actions/checkout@v4
+        with:
+          repository: moneytoo/Player
+          ref: 87e148a0b8f290cf9ab5d3e4ae63b549d9dd7286
+          fetch-depth: 50
+          submodules: recursive
+          path: player
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: cd player && git apply ../talkies/player.patch && chmod +x gradlew && ./gradlew assembleLatestUniversalDebug -PabiFilter=armeabi-v7a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: just-player-titulky
+          path: player/app/build/outputs/apk/latestUniversal/debug/*.apk
