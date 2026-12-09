@@ -12,33 +12,36 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..f8c1a56 100644
+index 97673c7..c19e506 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
-@@ -308,6 +308,10 @@ public class PlayerActivity extends Activity {
+@@ -308,6 +308,12 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
 +                if (apiSubs.isEmpty() && Utils.isSupportedNetworkUri(uri)) {
++                    Subs.reset();
++                    Subs.attach(this);
 +                    new TitulkyFetcher(this, uri, apiTitle).start();
 +                }
 +
                  if (bundle != null) {
                      intentReturnResult = bundle.getBoolean(API_RETURN_RESULT);
  
-@@ -619,6 +623,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +624,11 @@ public class PlayerActivity extends Activity {
+         final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
-         controls.addView(exoSubtitle);
+-        controls.addView(exoSubtitle);
 +        final ImageButton buttonTitulky = new ImageButton(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
-+        buttonTitulky.setImageDrawable(exoSettings.getDrawable().getConstantState().newDrawable().mutate());
-+        buttonTitulky.setContentDescription("Nastavení titulků");
-+        buttonTitulky.setOnClickListener(v -> TitulkyFetcher.showSettings(this));
++        buttonTitulky.setImageDrawable(exoSubtitle.getDrawable().getConstantState().newDrawable().mutate());
++        buttonTitulky.setContentDescription("Titulky");
++        buttonTitulky.setOnClickListener(v -> SubsPanel.show(this));
 +        controls.addView(buttonTitulky);
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +669,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +670,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -47,7 +50,152 @@ index 97673c7..f8c1a56 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -1230,7 +1239,13 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +834,14 @@ public class PlayerActivity extends Activity {
+         }
+     }
+ 
++    private long keySeekTarget = -1;
++    private long keySeekLastStep = 0;
++
+     @SuppressLint("GestureBackNavigation")
+     @Override
+     public boolean onKeyDown(int keyCode, KeyEvent event) {
++        if (SubsPanel.isOpen())
++            return super.onKeyDown(keyCode, event);
+         switch (keyCode) {
+             case KeyEvent.KEYCODE_MEDIA_PLAY:
+             case KeyEvent.KEYCODE_MEDIA_PAUSE:
+@@ -868,46 +883,44 @@ public class PlayerActivity extends Activity {
+             case KeyEvent.KEYCODE_DPAD_LEFT:
+             case KeyEvent.KEYCODE_BUTTON_L2:
+             case KeyEvent.KEYCODE_MEDIA_REWIND:
+-                if (!controllerVisibleFully || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+-                    if (player == null)
+-                        break;
+-                    playerView.removeCallbacks(playerView.textClearRunnable);
+-                    long pos = player.getCurrentPosition();
+-                    if (playerView.keySeekStart == -1) {
+-                        playerView.keySeekStart = pos;
+-                    }
+-                    long seekTo = pos - 10_000;
+-                    if (seekTo < 0)
+-                        seekTo = 0;
+-                    player.setSeekParameters(SeekParameters.PREVIOUS_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
+-                    playerView.setCustomErrorMessage(message);
+-                    return true;
+-                }
+-                break;
+             case KeyEvent.KEYCODE_DPAD_RIGHT:
+             case KeyEvent.KEYCODE_BUTTON_R2:
+             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+-                if (!controllerVisibleFully || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
++                if (!controllerVisibleFully || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                     if (player == null)
+                         break;
++                    final boolean forward = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_BUTTON_R2
++                            || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+                     playerView.removeCallbacks(playerView.textClearRunnable);
+-                    long pos = player.getCurrentPosition();
+-                    if (playerView.keySeekStart == -1) {
+-                        playerView.keySeekStart = pos;
++                    final long now = event.getEventTime();
++                    if (keySeekTarget < 0) {
++                        keySeekTarget = player.getCurrentPosition();
++                        playerView.keySeekStart = keySeekTarget;
++                        keySeekLastStep = 0;
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
++                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
++                        final long held = now - event.getDownTime();
++                        final long step = held < 2000 ? 10_000 : held < 5000 ? 30_000 : 60_000;
++                        long target = keySeekTarget + (forward ? step : -step);
++                        final long max = player.getDuration();
++                        if (target < 0) target = 0;
++                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
++                        keySeekTarget = target;
++                        keySeekLastStep = now;
++                    }
++                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
+                     playerView.setCustomErrorMessage(message);
+                     return true;
+                 }
+                 break;
++            case KeyEvent.KEYCODE_DPAD_DOWN:
++            case KeyEvent.KEYCODE_CAPTIONS:
++                if (!controllerVisibleFully) {
++                    SubsPanel.show(this);
++                    return true;
++                }
++                break;
+             case KeyEvent.KEYCODE_BACK:
+                 if (isTvBox) {
+                     if (controllerVisible && player != null && player.isPlaying()) {
+@@ -932,6 +945,8 @@ public class PlayerActivity extends Activity {
+ 
+     @Override
+     public boolean onKeyUp(int keyCode, KeyEvent event) {
++        if (SubsPanel.isOpen())
++            return super.onKeyUp(keyCode, event);
+         switch (keyCode) {
+             case KeyEvent.KEYCODE_VOLUME_UP:
+             case KeyEvent.KEYCODE_VOLUME_DOWN:
+@@ -943,6 +958,13 @@ public class PlayerActivity extends Activity {
+             case KeyEvent.KEYCODE_DPAD_RIGHT:
+             case KeyEvent.KEYCODE_BUTTON_R2:
+             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
++                if (keySeekTarget >= 0 && player != null) {
++                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
++                    player.seekTo(keySeekTarget);
++                    keySeekTarget = -1;
++                    playerView.postDelayed(playerView.textClearRunnable, 1200);
++                    return true;
++                }
+                 if (!isScrubbing) {
+                     playerView.postDelayed(playerView.textClearRunnable, 1000);
+                 }
+@@ -953,6 +975,10 @@ public class PlayerActivity extends Activity {
+ 
+     @Override
+     public boolean dispatchKeyEvent(KeyEvent event) {
++        if (SubsPanel.dispatch(this, event))
++            return true;
++        if (SubsPanel.isOpen())
++            return super.dispatchKeyEvent(event);
+         if (isScaling) {
+             final int keyCode = event.getKeyCode();
+             if (event.getAction() == KeyEvent.ACTION_DOWN) {
+@@ -1220,17 +1246,33 @@ public class PlayerActivity extends Activity {
+                     .setPreferredTextLanguage(locale.getISO3Language())
+             );
+         }
++        // Always English audio and Czech subtitles when the video has them (can be changed manually)
++        trackSelector.setParameters(trackSelector.buildUponParameters()
++                .setPreferredAudioLanguages("en", "eng")
++                .setPreferredTextLanguages("cs", "cze", "ces"));
+         // https://github.com/google/ExoPlayer/issues/8571
+         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
+                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+                 .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE);
+         MediaCodecUtil.setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
+-        @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this)
+-                .setExtensionRendererMode(mPrefs.decoderPriority);
++        @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this) {
++                    @Override
++                    protected void buildTextRenderers(Context context, androidx.media3.exoplayer.text.TextOutput output,
++                                                      android.os.Looper outputLooper, int extensionRendererMode,
++                                                      java.util.ArrayList<androidx.media3.exoplayer.Renderer> out) {
++                        out.add(new androidx.media3.exoplayer.text.TextRenderer(Subs.wrap(output), outputLooper));
++                    }
++                }.setExtensionRendererMode(mPrefs.decoderPriority);
  
          ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
                  .setTrackSelector(trackSelector)
@@ -62,28 +210,1006 @@ index 97673c7..f8c1a56 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1813,6 +1828,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +1855,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
-+        TitulkyFetcher.applyStyle(this);
++        Subs.applyStyle(this);
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +1986,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2013,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
-+        TitulkyFetcher.applyStyle(this);
++        Subs.applyStyle(this);
      }
  
      void searchSubtitles() {
+diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
+new file mode 100644
+index 0000000..62fa22f
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/Subs.java
+@@ -0,0 +1,550 @@
++package com.brouken.player;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.graphics.Color;
++import android.graphics.Typeface;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.Html;
++import android.util.Log;
++
++import androidx.media3.common.C;
++import androidx.media3.common.Format;
++import androidx.media3.common.TrackSelectionOverride;
++import androidx.media3.common.TrackSelectionParameters;
++import androidx.media3.common.Tracks;
++import androidx.media3.common.text.Cue;
++import androidx.media3.common.text.CueGroup;
++import androidx.media3.exoplayer.text.TextOutput;
++import androidx.media3.ui.CaptionStyleCompat;
++import androidx.media3.ui.SubtitleView;
++
++import java.nio.ByteBuffer;
++import java.nio.charset.CharacterCodingException;
++import java.nio.charset.Charset;
++import java.nio.charset.CodingErrorAction;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.List;
++import java.util.Locale;
++import java.util.TreeSet;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/**
++ * Our own subtitle display for the downloaded subtitles: drawn from a timer instead of being side-loaded
++ * into ExoPlayer, so delay and frame-rate changes apply instantly without re-preparing the 4K stream.
++ * The embedded subtitle track of the video keeps running (hidden) and its cue times are used to work out
++ * how far our subtitles are off (delay and 23.976/24/25 fps conversion).
++ */
++final class Subs {
++
++    private static final String TAG = "Titulky";
++
++    static final class Line {
++        final long start, end;
++        final CharSequence text;
++
++        Line(long start, long end, CharSequence text) {
++            this.start = start;
++            this.end = end;
++            this.text = text;
++        }
++    }
++
++    static final class Track {
++        final String addon, lang;
++        final int number;
++        final List<Line> lines;
++        final long[] starts;
++
++        Track(String addon, String lang, int number, List<Line> lines) {
++            this.addon = addon;
++            this.lang = lang;
++            this.number = number;
++            this.lines = lines;
++            starts = new long[lines.size()];
++            for (int i = 0; i < starts.length; i++) starts[i] = lines.get(i).start;
++        }
++    }
++
++    /** Frame-rate conversions offered: factor applied to subtitle times, label. */
++    static final double[] FACTORS = {1.0, 23.976 / 25, 25 / 23.976, 24.0 / 25, 25 / 24.0, 23.976 / 24, 24 / 23.976};
++    static final String[] FACTOR_LABELS = {"původní", "23,976 → 25", "25 → 23,976", "24 → 25", "25 → 24", "23,976 → 24", "24 → 23,976"};
++
++    static final List<Track> tracks = new ArrayList<>();
++    static int current = -1;          // our track on screen, -1 = none (embedded track or off)
++    static boolean off = false;       // nothing on screen at all
++    static long delayMs = 0;
++    static int factorIndex = 0;
++    static String info = "";
++
++    // reference cue start times (ms) from the hidden embedded subtitle track
++    static final TreeSet<Long> ref = new TreeSet<>();
++    static int analyzedAt = 0;
++    static String status = "";
++    static long sugDelay;
++    static int sugFactor = -1;
++    static long dismissedDelay = Long.MIN_VALUE;
++    static int dismissedFactor = -1;
++
++    private static TextOutput downstream;
++    private static final Handler handler = new Handler(Looper.getMainLooper());
++    private static PlayerActivity activity;
++    private static String shownKey = null;
++    private static long lastHousekeeping = 0;
++
++    static double factor() {
++        return FACTORS[factorIndex];
++    }
++
++    // ------------------------------------------------------------------ player hook
++
++    /** Wraps the text renderer's output: records cue times, hides embedded cues while ours are shown. */
++    static TextOutput wrap(TextOutput out) {
++        downstream = out;
++        return cueGroup -> {
++            if (!cueGroup.cues.isEmpty()) {
++                long t = cueGroup.presentationTimeUs / 1000;
++                Long lo = ref.floor(t), hi = ref.ceiling(t);
++                if ((lo == null || t - lo > 300) && (hi == null || hi - t > 300)) ref.add(t);
++            }
++            if (current >= 0 || off) return;
++            out.onCues(cueGroup);
++        };
++    }
++
++    static void attach(PlayerActivity a) {
++        activity = a;
++        handler.removeCallbacks(TICK);
++        handler.post(TICK);
++    }
++
++    static void detach() {
++        handler.removeCallbacks(TICK);
++        activity = null;
++    }
++
++    static void reset() {
++        tracks.clear();
++        current = -1;
++        off = false;
++        delayMs = 0;
++        factorIndex = 0;
++        ref.clear();
++        analyzedAt = 0;
++        status = "";
++        sugFactor = -1;
++        dismissedFactor = -1;
++        dismissedDelay = Long.MIN_VALUE;
++        shownKey = null;
++    }
++
++    private static final Runnable TICK = new Runnable() {
++        @Override
++        public void run() {
++            try {
++                tick();
++            } catch (Exception e) {
++                Log.w(TAG, "tick: " + e);
++            }
++            handler.postDelayed(this, 40);
++        }
++    };
++
++    private static void tick() {
++        if (activity == null || PlayerActivity.player == null) return;
++        long pos = PlayerActivity.player.getCurrentPosition();
++        if (current >= 0 && current < tracks.size() && !off) {
++            long t = Math.round((pos - delayMs) / factor());
++            Track tr = tracks.get(current);
++            int idx = upperBound(tr.starts, t) - 1;
++            List<CharSequence> parts = new ArrayList<>();
++            StringBuilder key = new StringBuilder();
++            for (int i = idx; i >= 0 && i > idx - 8; i--) {
++                Line l = tr.lines.get(i);
++                if (l.end > t) {
++                    parts.add(0, l.text);
++                    key.insert(0, i + ",");
++                }
++            }
++            String k = key.toString();
++            if (!k.equals(shownKey)) {
++                shownKey = k;
++                if (parts.isEmpty()) {
++                    push(CueGroup.EMPTY_TIME_ZERO);
++                } else {
++                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
++                    for (int i = 0; i < parts.size(); i++) {
++                        if (i > 0) sb.append('\n');
++                        sb.append(parts.get(i));
++                    }
++                    Cue cue = new Cue.Builder().setText(sb).build();
++                    push(new CueGroup(Collections.singletonList(cue), pos * 1000));
++                }
++            }
++        } else if (shownKey != null) {
++            shownKey = null;
++            if (current >= 0 || off) push(CueGroup.EMPTY_TIME_ZERO);
++        }
++
++        long now = System.currentTimeMillis();
++        if (now - lastHousekeeping > 2000) {
++            lastHousekeeping = now;
++            ensureReferenceTrack();
++            if (current >= 0 && ref.size() >= 20 && ref.size() >= analyzedAt + 6) {
++                analyzedAt = ref.size();
++                analyze();
++            }
++        }
++    }
++
++    private static void push(CueGroup g) {
++        if (downstream != null) downstream.onCues(g);
++    }
++
++    static void refresh() {
++        shownKey = "\u0000";
++    }
++
++    // ------------------------------------------------------------------ selection
++
++    static String langName(String lang) {
++        if (lang == null || lang.isEmpty() || lang.equals("und")) return "Neznámý";
++        String l = lang.toLowerCase(Locale.ROOT);
++        if (l.startsWith("cs") || l.startsWith("cz")) return "Čeština";
++        if (l.startsWith("sk") || l.equals("slo")) return "Slovenština";
++        if (l.startsWith("en")) return "Angličtina";
++        String n = new Locale(l).getDisplayLanguage(new Locale("cs"));
++        return n.isEmpty() ? lang : n.substring(0, 1).toUpperCase(Locale.ROOT) + n.substring(1);
++    }
++
++    static String langKey(String lang) {
++        if (lang == null) return "und";
++        String l = lang.toLowerCase(Locale.ROOT);
++        if (l.startsWith("cs") || l.startsWith("cz")) return "cs";
++        if (l.startsWith("sk") || l.equals("slo")) return "sk";
++        if (l.startsWith("en")) return "en";
++        return l.length() > 3 ? l.substring(0, 3) : l;
++    }
++
++    static List<Tracks.Group> embeddedTextGroups() {
++        List<Tracks.Group> out = new ArrayList<>();
++        if (PlayerActivity.player == null) return out;
++        for (Tracks.Group g : PlayerActivity.player.getCurrentTracks().getGroups()) {
++            if (g.getType() == C.TRACK_TYPE_TEXT) out.add(g);
++        }
++        return out;
++    }
++
++    static void showOurs(int i) {
++        current = i;
++        off = false;
++        refresh();
++        if (PlayerActivity.player == null) return;
++        // embedded track stays selected (hidden) as the timing reference
++        PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
++                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
++                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
++                .setPreferredTextLanguages("en")
++                .build());
++        analyzedAt = 0;
++    }
++
++    static void showEmbedded(Tracks.Group g, int trackIndex) {
++        current = -1;
++        off = false;
++        shownKey = null;
++        push(CueGroup.EMPTY_TIME_ZERO);
++        if (PlayerActivity.player == null) return;
++        PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
++                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
++                .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), trackIndex))
++                .build());
++    }
++
++    static void showNothing() {
++        off = true;
++        shownKey = null;
++        push(CueGroup.EMPTY_TIME_ZERO);
++    }
++
++    /** While our subtitles are on screen keep some embedded text track selected so its timing can be read. */
++    private static void ensureReferenceTrack() {
++        if (current < 0 || PlayerActivity.player == null) return;
++        List<Tracks.Group> groups = embeddedTextGroups();
++        if (groups.isEmpty()) return;
++        for (Tracks.Group g : groups) if (g.isSelected()) return;
++        Tracks.Group best = null;
++        int bestScore = -1;
++        for (Tracks.Group g : groups) {
++            Format f = g.getTrackFormat(0);
++            int score = 0;
++            if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) == 0) score += 4;
++            if ("en".equals(langKey(f.language))) score += 2;
++            if (g.isSupported()) score += 8;
++            if (score > bestScore) {
++                bestScore = score;
++                best = g;
++            }
++        }
++        if (best == null || !best.isSupported()) return;
++        PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
++                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
++                .setOverrideForType(new TrackSelectionOverride(best.getMediaTrackGroup(), 0))
++                .build());
++    }
++
++    // ------------------------------------------------------------------ automatic sync
++
++    /** Finds the delay / frame-rate conversion that best lines our cue starts up with the embedded track's. */
++    static void analyze() {
++        if (current < 0 || current >= tracks.size()) return;
++        Track tr = tracks.get(current);
++        long[] r = new long[ref.size()];
++        int k = 0;
++        for (Long v : ref) r[k++] = v;
++        if (r.length < 20 || tr.starts.length < 20) return;
++
++        int bestF = 0;
++        long bestD = 0;
++        int bestScore = -1;
++        for (int fi = 0; fi < FACTORS.length; fi++) {
++            double f = FACTORS[fi];
++            // histogram of differences (100 ms bins) between reference starts and mapped subtitle starts
++            java.util.HashMap<Long, Integer> hist = new java.util.HashMap<>();
++            for (long rv : r) {
++                long lo = (long) Math.floor((rv - 600_000) / f), hi = (long) Math.ceil((rv + 600_000) / f);
++                int from = lowerBound(tr.starts, lo), to = upperBound(tr.starts, hi);
++                for (int i = from; i < to; i++) {
++                    long d = Math.round((rv - tr.starts[i] * f) / 100.0);
++                    hist.merge(d, 1, Integer::sum);
++                }
++            }
++            long peak = 0;
++            int peakCount = -1;
++            for (java.util.Map.Entry<Long, Integer> e : hist.entrySet()) {
++                long b = e.getKey();
++                int c = e.getValue() + hist.getOrDefault(b - 1, 0) + hist.getOrDefault(b + 1, 0);
++                if (c > peakCount) {
++                    peakCount = c;
++                    peak = b;
++                }
++            }
++            long d = refine(r, tr, f, peak * 100);
++            int score = matches(r, tr, f, d);
++            if (score > bestScore) {
++                bestScore = score;
++                bestF = fi;
++                bestD = d;
++            }
++        }
++        int nowScore = matches(r, tr, factor(), delayMs);
++        double ratio = bestScore / (double) r.length;
++        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore);
++        if (bestScore < 12 || ratio < 0.35) {
++            status = "Měřím… (" + r.length + " vět)";
++            return;
++        }
++        boolean differs = bestF != factorIndex || Math.abs(bestD - delayMs) > 200;
++        if (!differs || bestScore <= nowScore + Math.max(4, r.length / 10)) {
++            status = "Titulky sedí ✓";
++            sugFactor = -1;
++            return;
++        }
++        sugFactor = bestF;
++        sugDelay = bestD;
++        status = "Návrh: " + suggestionText();
++        boolean dismissed = dismissedFactor == bestF && Math.abs(dismissedDelay - bestD) < 1000;
++        if (!dismissed && activity != null) SubsPanel.showSuggestion(activity);
++    }
++
++    static String suggestionText() {
++        if (sugFactor < 0) return "";
++        StringBuilder s = new StringBuilder();
++        long d = sugDelay;
++        s.append(String.format(Locale.ROOT, "posun %+.1f s", d / 1000.0).replace('.', ','));
++        if (sugFactor != 0) s.append(", snímkování ").append(FACTOR_LABELS[sugFactor]);
++        return s.toString();
++    }
++
++    static void applySuggestion() {
++        if (sugFactor < 0) return;
++        factorIndex = sugFactor;
++        delayMs = sugDelay;
++        sugFactor = -1;
++        status = "Titulky sedí ✓";
++        refresh();
++    }
++
++    static void dismissSuggestion() {
++        dismissedFactor = sugFactor;
++        dismissedDelay = sugDelay;
++    }
++
++    private static long refine(long[] r, Track tr, double f, long d) {
++        List<Long> diffs = new ArrayList<>();
++        for (long rv : r) {
++            long n = nearest(tr, f, d, rv);
++            if (n != Long.MIN_VALUE && Math.abs(rv - n) <= 400) diffs.add(rv - n);
++        }
++        if (diffs.isEmpty()) return d;
++        Collections.sort(diffs);
++        return d + diffs.get(diffs.size() / 2);
++    }
++
++    private static int matches(long[] r, Track tr, double f, long d) {
++        int m = 0;
++        for (long rv : r) {
++            long n = nearest(tr, f, d, rv);
++            if (n != Long.MIN_VALUE && Math.abs(rv - n) <= 250) m++;
++        }
++        return m;
++    }
++
++    /** Mapped start (f*t+d) of the subtitle line nearest to time rv. */
++    private static long nearest(Track tr, double f, long d, long rv) {
++        long t = Math.round((rv - d) / f);
++        int i = lowerBound(tr.starts, t);
++        long best = Long.MIN_VALUE;
++        for (int j = i - 1; j <= i; j++) {
++            if (j < 0 || j >= tr.starts.length) continue;
++            long m = Math.round(tr.starts[j] * f) + d;
++            if (best == Long.MIN_VALUE || Math.abs(m - rv) < Math.abs(best - rv)) best = m;
++        }
++        return best;
++    }
++
++    private static int lowerBound(long[] a, long v) {
++        int lo = 0, hi = a.length;
++        while (lo < hi) {
++            int mid = (lo + hi) >>> 1;
++            if (a[mid] < v) lo = mid + 1;
++            else hi = mid;
++        }
++        return lo;
++    }
++
++    private static int upperBound(long[] a, long v) {
++        int lo = 0, hi = a.length;
++        while (lo < hi) {
++            int mid = (lo + hi) >>> 1;
++            if (a[mid] <= v) lo = mid + 1;
++            else hi = mid;
++        }
++        return lo;
++    }
++
++    // ------------------------------------------------------------------ style
++
++    static SharedPreferences prefs(Context c) {
++        return c.getSharedPreferences("titulky", Context.MODE_PRIVATE);
++    }
++
++    /** White text, black outline, no background box; size and height from our prefs. */
++    static void applyStyle(PlayerActivity a) {
++        SubtitleView v = a.playerView == null ? null : a.playerView.getSubtitleView();
++        if (v == null) return;
++        SharedPreferences p = prefs(a);
++        v.setStyle(new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
++                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK,
++                Typeface.create(Typeface.DEFAULT, a.mPrefs.subtitleStyleBold ? Typeface.BOLD : Typeface.NORMAL)));
++        v.setApplyEmbeddedStyles(true);
++        v.setApplyEmbeddedFontSizes(false);
++        v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * p.getInt("size", 100) / 100f);
++        v.setBottomPaddingFraction(p.getInt("pos", 5) / 100f);
++    }
++
++    // ------------------------------------------------------------------ parsing
++
++    private static final Pattern TIMES = Pattern.compile(
++            "(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})[,.](\\d{1,3})\\s*-->\\s*(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})[,.](\\d{1,3})");
++
++    static String decode(byte[] b) {
++        int off = (b.length >= 3 && (b[0] & 0xff) == 0xEF && (b[1] & 0xff) == 0xBB && (b[2] & 0xff) == 0xBF) ? 3 : 0;
++        try {
++            return StandardCharsets.UTF_8.newDecoder()
++                    .onMalformedInput(CodingErrorAction.REPORT)
++                    .onUnmappableCharacter(CodingErrorAction.REPORT)
++                    .decode(ByteBuffer.wrap(b, off, b.length - off)).toString();
++        } catch (CharacterCodingException e) {
++            return new String(b, off, b.length - off, Charset.forName("windows-1250"));
++        }
++    }
++
++    static List<Line> parse(byte[] bytes) {
++        String s = decode(bytes).replace("\r\n", "\n").replace('\r', '\n');
++        List<Line> out = s.contains("[Script Info]") || s.contains("Dialogue:") ? parseAss(s) : parseSrt(s);
++        Collections.sort(out, (x, y) -> Long.compare(x.start, y.start));
++        return out;
++    }
++
++    private static long ms(String h, String m, String sec, String frac) {
++        long f = Long.parseLong(frac);
++        if (frac.length() == 1) f *= 100;
++        else if (frac.length() == 2) f *= 10;
++        return ((h == null ? 0 : Long.parseLong(h)) * 3600 + Long.parseLong(m) * 60 + Long.parseLong(sec)) * 1000 + f;
++    }
++
++    private static List<Line> parseSrt(String s) {
++        List<Line> out = new ArrayList<>();
++        String[] lines = s.split("\n");
++        for (int i = 0; i < lines.length; i++) {
++            Matcher m = TIMES.matcher(lines[i]);
++            if (!m.find()) continue;
++            long a = ms(m.group(1), m.group(2), m.group(3), m.group(4));
++            long b = ms(m.group(5), m.group(6), m.group(7), m.group(8));
++            StringBuilder t = new StringBuilder();
++            int j = i + 1;
++            while (j < lines.length && !lines[j].trim().isEmpty()) {
++                if (TIMES.matcher(lines[j]).find()) break;
++                if (t.length() > 0) t.append('\n');
++                t.append(lines[j].trim());
++                j++;
++            }
++            i = j - 1;
++            CharSequence text = toSpanned(t.toString());
++            if (text.length() > 0 && b > a) out.add(new Line(a, b, text));
++        }
++        return out;
++    }
++
++    private static final Pattern ASS_TIME = Pattern.compile("(\\d+):(\\d{2}):(\\d{2})[.,](\\d{1,3})");
++
++    private static List<Line> parseAss(String s) {
++        List<Line> out = new ArrayList<>();
++        for (String l : s.split("\n")) {
++            if (!l.startsWith("Dialogue:")) continue;
++            String[] p = l.substring(9).split(",", 10);
++            if (p.length < 10) continue;
++            Matcher a = ASS_TIME.matcher(p[1].trim()), b = ASS_TIME.matcher(p[2].trim());
++            if (!a.matches() || !b.matches()) continue;
++            String text = p[9].replaceAll("\\{[^}]*\\}", "").replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ").trim();
++            if (text.isEmpty()) continue;
++            out.add(new Line(ms(a.group(1), a.group(2), a.group(3), a.group(4)),
++                    ms(b.group(1), b.group(2), b.group(3), b.group(4)), text));
++        }
++        return out;
++    }
++
++    @SuppressWarnings("deprecation")
++    private static CharSequence toSpanned(String t) {
++        t = t.replaceAll("\\{\\\\[^}]*\\}", "");
++        if (!t.contains("<")) return t;
++        String html = t.replaceAll("(?i)<(?!/?(i|b|u|font)\\b)[^>]*>", "")
++                .replace("&", "&amp;").replace("\n", "<br>");
++        CharSequence sp = Build.VERSION.SDK_INT >= 24 ? Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY) : Html.fromHtml(html);
++        // drop trailing whitespace Html adds
++        int end = sp.length();
++        while (end > 0 && Character.isWhitespace(sp.charAt(end - 1))) end--;
++        return sp.subSequence(0, end);
++    }
++
++    static String debug() {
++        return Arrays.toString(new int[]{tracks.size(), current, ref.size()});
++    }
++}
+diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
+new file mode 100644
+index 0000000..fa719d0
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/SubsPanel.java
+@@ -0,0 +1,416 @@
++package com.brouken.player;
++
++import android.content.SharedPreferences;
++import android.graphics.Color;
++import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
++import android.graphics.drawable.StateListDrawable;
++import android.text.SpannableString;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.text.style.RelativeSizeSpan;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.KeyEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import androidx.media3.common.Format;
++import androidx.media3.common.Tracks;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++
++/** Stremio-like subtitle panel (languages | variants | settings) driven by the TV remote, plus the sync suggestion bubble. */
++final class SubsPanel {
++
++    private static final int BG = 0xF0141428;
++    private static final int ITEM_FOCUS = 0x33FFFFFF;
++    private static final int ITEM_SELECTED = 0x1AFFFFFF;
++    private static final int GREEN = 0xFF22C55E;
++    private static final int DIM = 0xFFA0A0B8;
++
++    private static View panel;
++    private static View bubble;
++    private static String selectedLang;
++    private static LinearLayout variantCol, langCol;
++    private static TextView statusView, applyView;
++    private static final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
++
++    static boolean isOpen() {
++        return panel != null;
++    }
++
++    // ------------------------------------------------------------------ keys
++
++    /** @return true if the key was used by the panel/bubble. Call first in dispatchKeyEvent. */
++    static boolean dispatch(PlayerActivity a, KeyEvent e) {
++        int k = e.getKeyCode();
++        if (panel != null) {
++            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_CAPTIONS) {
++                if (e.getAction() == KeyEvent.ACTION_UP) hide();
++                return true;
++            }
++            return false; // let the focused view handle it
++        }
++        if (bubble != null) {
++            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
++                if (e.getAction() == KeyEvent.ACTION_UP) {
++                    Subs.applySuggestion();
++                    hideBubble();
++                    android.widget.Toast.makeText(a, "Titulky upraveny", android.widget.Toast.LENGTH_SHORT).show();
++                }
++                return true;
++            }
++            if (k == KeyEvent.KEYCODE_BACK) {
++                if (e.getAction() == KeyEvent.ACTION_UP) {
++                    Subs.dismissSuggestion();
++                    hideBubble();
++                }
++                return true;
++            }
++        }
++        return false;
++    }
++
++    // ------------------------------------------------------------------ panel
++
++    static void show(PlayerActivity a) {
++        if (panel != null) return;
++        hideBubble();
++        if (a.playerView != null) a.playerView.hideController();
++        FrameLayout root = a.findViewById(android.R.id.content);
++
++        LinearLayout card = new LinearLayout(a);
++        card.setOrientation(LinearLayout.HORIZONTAL);
++        card.setBackground(round(BG, dp(a, 20)));
++        int pad = dp(a, 20);
++        card.setPadding(pad, pad, pad, pad);
++
++        langCol = column(a, card, "Jazyk titulků", 1f);
++        variantCol = column(a, card, "Varianta", 1f);
++        LinearLayout settings = column(a, card, "Nastavení", 1.3f);
++        buildSettings(a, settings);
++
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
++        int m = dp(a, 24);
++        lp.setMargins(m, m, m, 0);
++        root.addView(card, lp);
++        panel = card;
++
++        selectedLang = currentLangKey();
++        buildLanguages(a);
++        buildVariants(a, false);
++        View focus = langCol.findViewWithTag("sel");
++        if (focus == null && langCol.getChildCount() > 1) focus = langCol.getChildAt(1);
++        if (focus != null) focus.requestFocus();
++    }
++
++    static void hide() {
++        if (panel == null) return;
++        ((ViewGroup) panel.getParent()).removeView(panel);
++        panel = null;
++        statusView = null;
++        applyView = null;
++    }
++
++    private static LinearLayout column(PlayerActivity a, LinearLayout parent, String title, float weight) {
++        LinearLayout col = new LinearLayout(a);
++        col.setOrientation(LinearLayout.VERTICAL);
++        TextView h = new TextView(a);
++        h.setText(title);
++        h.setTextColor(Color.WHITE);
++        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
++        h.setPadding(dp(a, 12), 0, 0, dp(a, 10));
++        col.addView(h);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
++        lp.setMargins(dp(a, 8), 0, dp(a, 8), 0);
++        parent.addView(col, lp);
++        return col;
++    }
++
++    private static String currentLangKey() {
++        if (Subs.off) return "off";
++        if (Subs.current >= 0 && Subs.current < Subs.tracks.size()) return Subs.langKey(Subs.tracks.get(Subs.current).lang);
++        for (Tracks.Group g : Subs.embeddedTextGroups()) {
++            if (g.isSelected()) return Subs.langKey(g.getTrackFormat(0).language);
++        }
++        return "off";
++    }
++
++    private static void buildLanguages(PlayerActivity a) {
++        while (langCol.getChildCount() > 1) langCol.removeViewAt(1);
++        Map<String, String> langs = new LinkedHashMap<>();
++        langs.put("off", "Vypnuto");
++        for (Subs.Track t : Subs.tracks) langs.put(Subs.langKey(t.lang), Subs.langName(t.lang));
++        for (Tracks.Group g : Subs.embeddedTextGroups()) {
++            String l = g.getTrackFormat(0).language;
++            langs.put(Subs.langKey(l), Subs.langName(l));
++        }
++        for (Map.Entry<String, String> e : langs.entrySet()) {
++            final String key = e.getKey();
++            boolean sel = key.equals(selectedLang);
++            TextView v = item(a, e.getValue(), null, sel);
++            v.setOnClickListener(x -> {
++                selectedLang = key;
++                if (key.equals("off")) Subs.showNothing();
++                buildLanguages(a);
++                buildVariants(a, !key.equals("off"));
++                View f = langCol.findViewWithTag("sel");
++                if (f != null) f.requestFocus();
++            });
++            langCol.addView(v);
++        }
++    }
++
++    /** @param activateFirst switch to the first variant of the language (after picking a language). */
++    private static void buildVariants(PlayerActivity a, boolean activateFirst) {
++        while (variantCol.getChildCount() > 1) variantCol.removeViewAt(1);
++        if ("off".equals(selectedLang)) return;
++        List<Runnable> actions = new ArrayList<>();
++        for (int i = 0; i < Subs.tracks.size(); i++) {
++            Subs.Track t = Subs.tracks.get(i);
++            if (!Subs.langKey(t.lang).equals(selectedLang)) continue;
++            final int idx = i;
++            boolean sel = !Subs.off && Subs.current == i;
++            TextView v = item(a, Subs.langName(t.lang), t.addon + " " + t.number, sel);
++            Runnable act = () -> {
++                Subs.showOurs(idx);
++                buildVariants(a, false);
++                refreshSettings();
++            };
++            v.setOnClickListener(x -> act.run());
++            variantCol.addView(v);
++            actions.add(act);
++        }
++        for (Tracks.Group g : Subs.embeddedTextGroups()) {
++            Format f = g.getTrackFormat(0);
++            if (!Subs.langKey(f.language).equals(selectedLang)) continue;
++            boolean sel = !Subs.off && Subs.current < 0 && g.isSelected();
++            String sub = "Vestavěné" + (f.label != null ? " · " + f.label : "");
++            TextView v = item(a, Subs.langName(f.language), sub, sel);
++            Runnable act = () -> {
++                Subs.showEmbedded(g, 0);
++                buildVariants(a, false);
++            };
++            v.setOnClickListener(x -> act.run());
++            variantCol.addView(v);
++            actions.add(act);
++        }
++        if (activateFirst && !actions.isEmpty()) actions.get(0).run();
++    }
++
++    private static TextView valueView;
++    private static TextView fpsView, sizeView, posView;
++
++    private static void buildSettings(PlayerActivity a, LinearLayout col) {
++        SharedPreferences p = Subs.prefs(a);
++        float fps = 0;
++        if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null)
++            fps = PlayerActivity.player.getVideoFormat().frameRate;
++        valueView = stepper(a, col, "Zpoždění (dlouhý stisk = 1 s)", () -> delayText(),
++                big -> { Subs.delayMs -= big ? 1000 : 100; Subs.refresh(); },
++                big -> { Subs.delayMs += big ? 1000 : 100; Subs.refresh(); });
++        fpsView = stepper(a, col, "Snímkování titulků" + (fps > 0 ? String.format(Locale.ROOT, " (video %.3f fps)", fps).replace('.', ',') : ""),
++                () -> Subs.FACTOR_LABELS[Subs.factorIndex],
++                big -> { Subs.factorIndex = (Subs.factorIndex + Subs.FACTORS.length - 1) % Subs.FACTORS.length; Subs.refresh(); },
++                big -> { Subs.factorIndex = (Subs.factorIndex + 1) % Subs.FACTORS.length; Subs.refresh(); });
++        sizeView = stepper(a, col, "Velikost", () -> p.getInt("size", 100) + " %",
++                big -> { p.edit().putInt("size", Math.max(50, p.getInt("size", 100) - 10)).apply(); Subs.applyStyle(a); },
++                big -> { p.edit().putInt("size", Math.min(250, p.getInt("size", 100) + 10)).apply(); Subs.applyStyle(a); });
++        posView = stepper(a, col, "Výška", () -> p.getInt("pos", 5) + " %",
++                big -> { p.edit().putInt("pos", Math.max(0, p.getInt("pos", 5) - 1)).apply(); Subs.applyStyle(a); },
++                big -> { p.edit().putInt("pos", Math.min(40, p.getInt("pos", 5) + 1)).apply(); Subs.applyStyle(a); });
++
++        statusView = new TextView(a);
++        statusView.setTextColor(DIM);
++        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        statusView.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 4));
++        col.addView(statusView);
++        applyView = item(a, "Použít návrh", null, false);
++        applyView.setOnClickListener(x -> {
++            Subs.applySuggestion();
++            refreshSettings();
++        });
++        col.addView(applyView);
++        refreshSettings();
++        refreshStatusLoop();
++    }
++
++    private static String delayText() {
++        return String.format(Locale.ROOT, "%+.1f s", Subs.delayMs / 1000.0).replace('.', ',');
++    }
++
++    private static void refreshSettings() {
++        if (valueView != null) valueView.setText(delayText());
++        if (fpsView != null) fpsView.setText(Subs.FACTOR_LABELS[Subs.factorIndex]);
++        if (statusView == null) return;
++        String s;
++        if (Subs.current < 0) s = "Automatické srovnání funguje pro stažené titulky.";
++        else if (Subs.embeddedTextGroups().isEmpty()) s = "Film nemá vestavěné titulky, podle kterých by šlo časování změřit.";
++        else if (Subs.status.isEmpty()) s = "Měřím časování podle vestavěných titulků…";
++        else s = Subs.status;
++        statusView.setText(s);
++        applyView.setVisibility(Subs.sugFactor >= 0 && Subs.current >= 0 ? View.VISIBLE : View.GONE);
++    }
++
++    private static void refreshStatusLoop() {
++        handler.postDelayed(() -> {
++            if (panel == null) return;
++            refreshSettings();
++            refreshStatusLoop();
++        }, 1000);
++    }
++
++    interface Step {
++        void run(boolean big);
++    }
++
++    private static TextView stepper(PlayerActivity a, LinearLayout col, String title, java.util.function.Supplier<String> value, Step minus, Step plus) {
++        TextView h = new TextView(a);
++        h.setText(title);
++        h.setTextColor(DIM);
++        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        h.setPadding(dp(a, 12), dp(a, 6), 0, dp(a, 4));
++        col.addView(h);
++
++        LinearLayout row = new LinearLayout(a);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setBackground(round(ITEM_SELECTED, dp(a, 30)));
++        TextView val = new TextView(a);
++        val.setText(value.get());
++        val.setTextColor(Color.WHITE);
++        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        val.setGravity(Gravity.CENTER);
++        TextView m = circle(a, "−");
++        TextView p = circle(a, "+");
++        m.setOnClickListener(x -> { minus.run(false); val.setText(value.get()); });
++        p.setOnClickListener(x -> { plus.run(false); val.setText(value.get()); });
++        m.setOnLongClickListener(x -> { minus.run(true); val.setText(value.get()); return true; });
++        p.setOnLongClickListener(x -> { plus.run(true); val.setText(value.get()); return true; });
++        int s = dp(a, 46);
++        row.addView(m, new LinearLayout.LayoutParams(s, s));
++        row.addView(val, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
++        row.addView(p, new LinearLayout.LayoutParams(s, s));
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMargins(0, 0, 0, dp(a, 4));
++        col.addView(row, lp);
++        return val;
++    }
++
++    private static TextView circle(PlayerActivity a, String t) {
++        TextView v = new TextView(a);
++        v.setText(t);
++        v.setTextColor(Color.WHITE);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
++        v.setGravity(Gravity.CENTER);
++        v.setFocusable(true);
++        v.setClickable(true);
++        StateListDrawable d = new StateListDrawable();
++        d.addState(new int[]{android.R.attr.state_focused}, oval(0xFFFFFFFF));
++        d.addState(new int[]{}, oval(0x22FFFFFF));
++        v.setBackground(d);
++        v.setOnFocusChangeListener((x, f) -> v.setTextColor(f ? 0xFF141428 : Color.WHITE));
++        return v;
++    }
++
++    private static TextView item(PlayerActivity a, String title, String sub, boolean selected) {
++        TextView v = new TextView(a);
++        String text = title + (sub != null ? "\n" + sub : "") + (selected ? "  ●" : "");
++        SpannableString s = new SpannableString(text);
++        if (sub != null) {
++            int st = title.length() + 1;
++            s.setSpan(new ForegroundColorSpan(DIM), st, st + sub.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++            s.setSpan(new RelativeSizeSpan(0.8f), st, st + sub.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        }
++        if (selected) s.setSpan(new ForegroundColorSpan(GREEN), text.length() - 1, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        v.setText(s);
++        v.setTextColor(Color.WHITE);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        v.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
++        v.setFocusable(true);
++        v.setClickable(true);
++        StateListDrawable d = new StateListDrawable();
++        d.addState(new int[]{android.R.attr.state_focused}, round(ITEM_FOCUS, dp(a, 14)));
++        d.addState(new int[]{}, round(selected ? ITEM_SELECTED : Color.TRANSPARENT, dp(a, 14)));
++        v.setBackground(d);
++        if (selected) v.setTag("sel");
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMargins(0, 0, 0, dp(a, 4));
++        v.setLayoutParams(lp);
++        return v;
++    }
++
++    // ------------------------------------------------------------------ suggestion bubble
++
++    static void showSuggestion(PlayerActivity a) {
++        if (panel != null) {
++            refreshSettings();
++            return;
++        }
++        hideBubble();
++        FrameLayout root = a.findViewById(android.R.id.content);
++        TextView v = new TextView(a);
++        String t1 = "Titulky nesedí";
++        String t2 = Subs.suggestionText();
++        String t3 = "OK = opravit · Zpět = nechat";
++        String text = t1 + "\n" + t2 + "\n" + t3;
++        SpannableString s = new SpannableString(text);
++        s.setSpan(new ForegroundColorSpan(GREEN), 0, t1.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        int st = text.length() - t3.length();
++        s.setSpan(new ForegroundColorSpan(DIM), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        s.setSpan(new RelativeSizeSpan(0.8f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        v.setText(s);
++        v.setTextColor(Color.WHITE);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        v.setBackground(round(BG, dp(a, 18)));
++        v.setPadding(dp(a, 22), dp(a, 14), dp(a, 22), dp(a, 14));
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
++        lp.setMargins(0, dp(a, 24), dp(a, 24), 0);
++        root.addView(v, lp);
++        bubble = v;
++        final View mine = v;
++        handler.postDelayed(() -> {
++            if (bubble == mine) {
++                Subs.dismissSuggestion();
++                hideBubble();
++            }
++        }, 15000);
++    }
++
++    static void hideBubble() {
++        if (bubble == null) return;
++        ViewGroup p = (ViewGroup) bubble.getParent();
++        if (p != null) p.removeView(bubble);
++        bubble = null;
++    }
++
++    // ------------------------------------------------------------------ drawing helpers
++
++    private static GradientDrawable round(int color, int radius) {
++        GradientDrawable g = new GradientDrawable();
++        g.setColor(color);
++        g.setCornerRadius(radius);
++        return g;
++    }
++
++    private static GradientDrawable oval(int color) {
++        GradientDrawable g = new GradientDrawable();
++        g.setShape(GradientDrawable.OVAL);
++        g.setColor(color);
++        return g;
++    }
++
++    private static int dp(PlayerActivity a, int v) {
++        return Math.round(v * a.getResources().getDisplayMetrics().density);
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..4e2e881
+index 0000000..e59323e
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,543 @@
+@@ -0,0 +1,326 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -224,16 +1350,7 @@ index 0000000..4e2e881
 +        String id = found[0];
 +        String videoId = series && season > 0 ? id + ":" + season + ":" + episode : id;
 +
-+        File dir = new File(activity.getCacheDir(), "titulky");
-+        if (dir.exists()) {
-+            File[] old = dir.listFiles();
-+            if (old != null) for (File f : old) f.delete();
-+        } else {
-+            dir.mkdirs();
-+        }
-+
-+        List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
-+        int n = 0;
++        List<Subs.Track> found2 = new ArrayList<>();
 +        for (String base : bases) {
 +            String addon = addonName(client, base);
 +            JSONArray arr;
@@ -245,11 +1362,11 @@ index 0000000..4e2e881
 +            }
 +            if (arr == null) continue;
 +            List<JSONObject> subs = new ArrayList<>();
-+            for (String want : new String[]{"cs", "cz", "sk", "slk", "slo", ""}) {
++            for (String want : new String[]{"cs", "cz", "sk", "slk", "slo"}) {
 +                for (int i = 0; i < arr.length(); i++) {
 +                    JSONObject s = arr.getJSONObject(i);
 +                    String lang = s.optString("lang", "").toLowerCase(Locale.ROOT);
-+                    if ((want.isEmpty() || lang.startsWith(want)) && !subs.contains(s)) subs.add(s);
++                    if (lang.startsWith(want) && !subs.contains(s)) subs.add(s);
 +                }
 +            }
 +            int perAddon = 0;
@@ -264,264 +1381,56 @@ index 0000000..4e2e881
 +                    continue;
 +                }
 +                if (body == null || body.length < 20 || body.length > 3_000_000) continue;
++                List<Subs.Line> lines = Subs.parse(body);
++                if (lines.size() < 10) continue;
 +                String lang = s.optString("lang", "cs").toLowerCase(Locale.ROOT);
-+                boolean sk = lang.startsWith("sk") || lang.startsWith("sl");
-+                String mime = guessMime(body);
-+                File f = new File(dir, "sub" + n + (MimeTypes.TEXT_SSA.equals(mime) ? ".ass" : MimeTypes.TEXT_VTT.equals(mime) ? ".vtt" : ".srt"));
-+                try (FileOutputStream out = new FileOutputStream(f)) {
-+                    out.write(body);
-+                }
-+                String label = addon + " " + (sk ? "SK" : lang.startsWith("c") ? "CZ" : lang.toUpperCase(Locale.ROOT)) + " " + (perAddon + 1);
-+                MediaItem.SubtitleConfiguration.Builder b = new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f))
-+                        .setMimeType(mime)
-+                        .setLanguage(sk ? "sk" : lang.startsWith("c") ? "cs" : lang)
-+                        .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
-+                        .setLabel(label)
-+                        .setId("titulky" + n);
-+                if (n == 0) b.setSelectionFlags(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED);
-+                configs.add(b.build());
-+                n++;
++                found2.add(new Subs.Track(addon.toLowerCase(Locale.ROOT).contains("titulky") ? "Titulky.com" : addon, Subs.langKey(lang), perAddon + 1, lines));
 +                perAddon++;
 +            }
 +        }
-+        if (configs.isEmpty()) {
++        if (found2.isEmpty()) {
 +            toast("Titulky: nic pro " + found[1] + (series ? " S" + season + "E" + episode : ""));
 +            return;
 +        }
++        // Czech first, then Slovak, keeping the addon order
++        List<Subs.Track> sorted = new ArrayList<>();
++        for (String l : new String[]{"cs", "sk"}) for (Subs.Track t : found2) if (t.lang.equals(l)) sorted.add(t);
++        for (Subs.Track t : found2) if (!sorted.contains(t)) sorted.add(t);
 +
-+        synchronized (TitulkyFetcher.class) {
-+            ORIGINALS.clear();
-+            ORIGINALS.addAll(configs);
-+            delayMs = 0;
-+            fpsFactor = 1.0;
-+            version++;
-+        }
 +        final String info = found[1] + (series ? " S" + season + "E" + episode : (found[2] != null ? " (" + found[2] + ")" : ""));
-+        final int count = configs.size();
-+        activity.runOnUiThread(() -> apply(configs, info, count, 0));
++        activity.runOnUiThread(() -> apply(sorted, info, 0));
 +    }
 +
-+    private void apply(List<MediaItem.SubtitleConfiguration> configs, String info, int count, int attempt) {
++    private void apply(List<Subs.Track> list, String info, int attempt) {
 +        if (activity.isFinishing()) return;
-+        MediaItem item = PlayerActivity.player == null ? null : PlayerActivity.player.getCurrentMediaItem();
-+        if (item == null) {
-+            if (attempt < 20) new android.os.Handler(android.os.Looper.getMainLooper())
-+                    .postDelayed(() -> apply(configs, info, count, attempt + 1), 1000);
++        if (PlayerActivity.player == null) return;
++        if (PlayerActivity.player.getCurrentTracks().getGroups().isEmpty() && attempt < 30) {
++            new android.os.Handler(android.os.Looper.getMainLooper())
++                    .postDelayed(() -> apply(list, info, attempt + 1), 1000);
 +            return;
 +        }
-+        List<MediaItem.SubtitleConfiguration> all = new ArrayList<>(configs);
-+        if (item.localConfiguration != null) {
-+            for (MediaItem.SubtitleConfiguration c : item.localConfiguration.subtitleConfigurations) {
-+                if (c.id == null || !c.id.startsWith("titulky")) all.add(c);
++        Subs.tracks.clear();
++        Subs.tracks.addAll(list);
++        Subs.info = info;
++        // A Czech track inside the video itself is made for exactly this release, so prefer it.
++        androidx.media3.common.Tracks.Group embeddedCs = null;
++        for (androidx.media3.common.Tracks.Group g : Subs.embeddedTextGroups()) {
++            if ("cs".equals(Subs.langKey(g.getTrackFormat(0).language)) && g.isSupported()) {
++                embeddedCs = g;
++                break;
 +            }
 +        }
-+        long pos = PlayerActivity.player.getCurrentPosition();
-+        boolean playing = PlayerActivity.player.getPlayWhenReady();
-+        PlayerActivity.player.setMediaItem(item.buildUpon().setSubtitleConfigurations(all).build(), pos);
-+        PlayerActivity.player.prepare();
-+        PlayerActivity.player.setPlayWhenReady(playing);
-+        PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
-+                .setPreferredTextLanguage(configs.get(0).language)
-+                .setSelectUndeterminedTextLanguage(false)
-+                .build());
-+        Toast.makeText(activity, "Titulky: " + info + " – " + count + "×", Toast.LENGTH_LONG).show();
-+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> autoFps(activity), 8000);
-+    }
-+
-+    // ---------------------------------------------------------------- subtitle settings
-+
-+    static final List<MediaItem.SubtitleConfiguration> ORIGINALS = new ArrayList<>();
-+    static long delayMs = 0;
-+    static double fpsFactor = 1.0;
-+    static int version = 0;
-+
-+    static android.content.SharedPreferences prefs(android.content.Context c) {
-+        return c.getSharedPreferences("titulky", android.content.Context.MODE_PRIVATE);
-+    }
-+
-+    /** Always white text, black outline, no background box; size and height from our prefs. */
-+    static void applyStyle(PlayerActivity a) {
-+        androidx.media3.ui.SubtitleView v = a.playerView == null ? null : a.playerView.getSubtitleView();
-+        if (v == null) return;
-+        android.content.SharedPreferences p = prefs(a);
-+        v.setStyle(new androidx.media3.ui.CaptionStyleCompat(android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT,
-+                android.graphics.Color.TRANSPARENT, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK,
-+                android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, a.mPrefs.subtitleStyleBold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL)));
-+        v.setApplyEmbeddedStyles(false);
-+        v.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * p.getInt("size", 100) / 100f);
-+        v.setBottomPaddingFraction(p.getInt("pos", 5) / 100f);
-+    }
-+
-+    private static final Pattern SRT_TIME = Pattern.compile("(\\d{1,2}):(\\d{2}):(\\d{2})[,.](\\d{3})");
-+
-+    private static String shiftSrt(String text, double factor, long delay) {
-+        Matcher m = SRT_TIME.matcher(text);
-+        StringBuffer out = new StringBuffer();
-+        while (m.find()) {
-+            long t = ((Long.parseLong(m.group(1)) * 60 + Long.parseLong(m.group(2))) * 60 + Long.parseLong(m.group(3))) * 1000 + Long.parseLong(m.group(4));
-+            t = Math.max(0, Math.round(t * factor) + delay);
-+            m.appendReplacement(out, String.format(Locale.ROOT, "%02d:%02d:%02d,%03d", t / 3600000, t / 60000 % 60, t / 1000 % 60, t % 1000));
-+        }
-+        m.appendTail(out);
-+        return out.toString();
-+    }
-+
-+    private static long lastCueMs(File f) {
-+        try {
-+            String text = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
-+            Matcher m = SRT_TIME.matcher(text);
-+            long last = 0;
-+            while (m.find()) {
-+                last = ((Long.parseLong(m.group(1)) * 60 + Long.parseLong(m.group(2))) * 60 + Long.parseLong(m.group(3))) * 1000 + Long.parseLong(m.group(4));
-+            }
-+            return last;
-+        } catch (Exception e) {
-+            return 0;
++        if (embeddedCs != null) {
++            Subs.current = -1;
++            Subs.showEmbedded(embeddedCs, 0);
++            Toast.makeText(activity, "Titulky: vestavěné české (staženo dalších " + list.size() + ")", Toast.LENGTH_LONG).show();
++        } else {
++            Subs.showOurs(0);
++            Subs.Track t = list.get(0);
++            Toast.makeText(activity, "Titulky: " + info + " – " + t.addon + " " + t.number + " (celkem " + list.size() + ")", Toast.LENGTH_LONG).show();
 +        }
 +    }
 +
-+    /** Re-time our subtitles (delay / fps) and hand them to the player again. */
-+    static void retime(PlayerActivity a) {
-+        if (PlayerActivity.player == null || ORIGINALS.isEmpty()) return;
-+        MediaItem item = PlayerActivity.player.getCurrentMediaItem();
-+        if (item == null) return;
-+        version++;
-+        List<MediaItem.SubtitleConfiguration> all = new ArrayList<>();
-+        File dir = new File(a.getCacheDir(), "titulky");
-+        int selected = selectedIndex();
-+        for (int i = 0; i < ORIGINALS.size(); i++) {
-+            MediaItem.SubtitleConfiguration c = ORIGINALS.get(i);
-+            Uri uri = c.uri;
-+            if (MimeTypes.APPLICATION_SUBRIP.equals(c.mimeType) && (delayMs != 0 || fpsFactor != 1.0)) {
-+                try {
-+                    String text = new String(java.nio.file.Files.readAllBytes(new File(c.uri.getPath()).toPath()), "UTF-8");
-+                    File f = new File(dir, "adj" + i + "_" + version + ".srt");
-+                    try (FileOutputStream out = new FileOutputStream(f)) {
-+                        out.write(shiftSrt(text, fpsFactor, delayMs).getBytes("UTF-8"));
-+                    }
-+                    uri = Uri.fromFile(f);
-+                } catch (Exception ignored) {
-+                }
-+            }
-+            MediaItem.SubtitleConfiguration.Builder b = c.buildUpon().setUri(uri).setId("titulky" + i + "_" + version)
-+                    .setSelectionFlags(i == selected ? C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED : 0);
-+            all.add(b.build());
-+        }
-+        if (item.localConfiguration != null) {
-+            for (MediaItem.SubtitleConfiguration c : item.localConfiguration.subtitleConfigurations) {
-+                if (c.id == null || !c.id.startsWith("titulky")) all.add(c);
-+            }
-+        }
-+        long pos = PlayerActivity.player.getCurrentPosition();
-+        boolean playing = PlayerActivity.player.getPlayWhenReady();
-+        PlayerActivity.player.setMediaItem(item.buildUpon().setSubtitleConfigurations(all).build(), pos);
-+        PlayerActivity.player.prepare();
-+        PlayerActivity.player.setPlayWhenReady(playing);
-+    }
-+
-+    /** Index (in ORIGINALS) of the subtitle track currently shown, by label. */
-+    private static int selectedIndex() {
-+        try {
-+            for (androidx.media3.common.Tracks.Group g : PlayerActivity.player.getCurrentTracks().getGroups()) {
-+                if (g.getType() != C.TRACK_TYPE_TEXT || !g.isSelected()) continue;
-+                for (int t = 0; t < g.length; t++) {
-+                    if (!g.isTrackSelected(t)) continue;
-+                    String label = g.getTrackFormat(t).label;
-+                    for (int i = 0; i < ORIGINALS.size(); i++) {
-+                        if (label != null && label.equals(ORIGINALS.get(i).label)) return i;
-+                    }
-+                }
-+            }
-+        } catch (Exception ignored) {
-+        }
-+        return 0;
-+    }
-+
-+    /** Subtitles that run past the end of the video were made for the slower 23.976 fps release. */
-+    static void autoFps(PlayerActivity a) {
-+        if (PlayerActivity.player == null || ORIGINALS.isEmpty() || fpsFactor != 1.0) return;
-+        long dur = PlayerActivity.player.getDuration();
-+        if (dur <= 0 || dur == C.TIME_UNSET) return;
-+        File f = new File(ORIGINALS.get(selectedIndex()).uri.getPath());
-+        long last = lastCueMs(f);
-+        double ratio = (double) last / dur;
-+        if (ratio > 1.02 && ratio < 1.08) {
-+            fpsFactor = 23.976 / 25.0;
-+            retime(a);
-+            Toast.makeText(a, "Titulky byly na 23,976 fps, video má 25 fps – převedeno", Toast.LENGTH_LONG).show();
-+        }
-+    }
-+
-+    static String fpsLabel() {
-+        if (fpsFactor == 1.0) return "Snímkování: beze změny";
-+        return fpsFactor < 1 ? "Snímkování: 23,976 → 25" : "Snímkování: 25 → 23,976";
-+    }
-+
-+    static void showSettings(PlayerActivity a) {
-+        android.content.SharedPreferences p = prefs(a);
-+        LinearLayoutHolder h = new LinearLayoutHolder(a);
-+        float fps = 0;
-+        if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null)
-+            fps = PlayerActivity.player.getVideoFormat().frameRate;
-+        h.info(fps > 0 ? String.format(Locale.ROOT, "Video: %.3f fps", fps).replace('.', ',') : "Video: fps neznámé");
-+        h.row(() -> "Posun: " + String.format(Locale.ROOT, "%+.1f s", delayMs / 1000.0).replace('.', ','),
-+                () -> { delayMs -= 500; retime(a); }, () -> { delayMs += 500; retime(a); });
-+        h.row(TitulkyFetcher::fpsLabel,
-+                () -> { fpsFactor = fpsFactor == 1.0 ? 23.976 / 25.0 : fpsFactor < 1 ? 25.0 / 23.976 : 1.0; retime(a); },
-+                () -> { fpsFactor = fpsFactor == 1.0 ? 25.0 / 23.976 : fpsFactor > 1 ? 23.976 / 25.0 : 1.0; retime(a); });
-+        h.row(() -> "Velikost: " + p.getInt("size", 100) + " %",
-+                () -> { p.edit().putInt("size", Math.max(50, p.getInt("size", 100) - 10)).apply(); applyStyle(a); },
-+                () -> { p.edit().putInt("size", Math.min(250, p.getInt("size", 100) + 10)).apply(); applyStyle(a); });
-+        h.row(() -> "Výška: " + p.getInt("pos", 5) + " %",
-+                () -> { p.edit().putInt("pos", Math.max(0, p.getInt("pos", 5) - 1)).apply(); applyStyle(a); },
-+                () -> { p.edit().putInt("pos", Math.min(40, p.getInt("pos", 5) + 1)).apply(); applyStyle(a); });
-+        new android.app.AlertDialog.Builder(a)
-+                .setTitle("Nastavení titulků")
-+                .setView(h.root)
-+                .setPositiveButton("Hotovo", null)
-+                .show();
-+    }
-+
-+    /** Rows of [ − ] label [ + ] that work with the TV remote. */
-+    static class LinearLayoutHolder {
-+        final android.widget.LinearLayout root;
-+        private final android.content.Context c;
-+
-+        LinearLayoutHolder(android.content.Context c) {
-+            this.c = c;
-+            root = new android.widget.LinearLayout(c);
-+            root.setOrientation(android.widget.LinearLayout.VERTICAL);
-+            int pad = (int) (16 * c.getResources().getDisplayMetrics().density);
-+            root.setPadding(pad, pad / 2, pad, 0);
-+        }
-+
-+        void info(String text) {
-+            android.widget.TextView t = new android.widget.TextView(c);
-+            t.setText(text);
-+            t.setTextSize(16);
-+            root.addView(t);
-+        }
-+
-+        void row(java.util.function.Supplier<String> label, Runnable minus, Runnable plus) {
-+            android.widget.LinearLayout r = new android.widget.LinearLayout(c);
-+            r.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-+            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
-+            android.widget.Button m = new android.widget.Button(c);
-+            m.setText("−");
-+            android.widget.TextView t = new android.widget.TextView(c);
-+            t.setText(label.get());
-+            t.setTextSize(18);
-+            t.setGravity(android.view.Gravity.CENTER);
-+            android.widget.Button pl = new android.widget.Button(c);
-+            pl.setText("+");
-+            m.setOnClickListener(v -> { minus.run(); t.setText(label.get()); });
-+            pl.setOnClickListener(v -> { plus.run(); t.setText(label.get()); });
-+            r.addView(m, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
-+            r.addView(t, new android.widget.LinearLayout.LayoutParams(0, -2, 4));
-+            r.addView(pl, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
-+            root.addView(r);
-+        }
-+    }
 +
 +    private static String addonName(OkHttpClient client, String base) {
 +        try {
