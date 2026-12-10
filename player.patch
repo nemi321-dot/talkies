@@ -12,7 +12,7 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..00e64e2 100644
+index 97673c7..2308429 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -308,6 +308,12 @@ public class PlayerActivity extends Activity {
@@ -210,7 +210,7 @@ index 97673c7..00e64e2 100644
          ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
                  .setTrackSelector(trackSelector)
 -                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, extractorsFactory));
-+                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, extractorsFactory))
++                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, SubsTap.wrap(extractorsFactory)))
 +                // High-bitrate 4K REMUX over HTTP: wait for more data after a seek so playback does not stutter
 +                .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
 +                        .setBufferDurationsMs(30_000, 60_000, 10_000, 12_000)
@@ -220,6 +220,15 @@ index 97673c7..00e64e2 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
+@@ -1240,7 +1285,7 @@ public class PlayerActivity extends Activity {
+                     headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
+                     DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
+                     defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
+-                    playerBuilder.setMediaSourceFactory(new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, extractorsFactory));
++                    playerBuilder.setMediaSourceFactory(new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, SubsTap.wrap(extractorsFactory)));
+                 }
+             }
+         }
 @@ -1813,6 +1858,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
@@ -810,10 +819,10 @@ index 0000000..cdfeed6
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..12ac6fd
+index 0000000..9041d12
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,662 @@
+@@ -0,0 +1,718 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -877,6 +886,9 @@ index 0000000..12ac6fd
 +        final int number;
 +        final List<Line> lines;
 +        final long[] starts;
++        /** From the titulky.com page of this file, when known: frame rate it was made for, release name. */
++        volatile double fps;
++        volatile String release;
 +
 +        Track(String addon, String lang, int number, List<Line> lines) {
 +            this.addon = addon;
@@ -962,7 +974,49 @@ index 0000000..12ac6fd
 +        shownKey = null;
 +        videoId = null;
 +        restoredSync = false;
++        userAdjusted = false;
 +        candF = -1;
++        SubsTap.clear();
++    }
++
++    /** Set when the user changed delay / fps by hand: from then on we only suggest, never change it ourselves. */
++    static boolean userAdjusted = false;
++
++    /** Reference sentence start times: read ahead from the file while loading, or those shown on screen. */
++    static long[] reference() {
++        SubsTap.Times t = SubsTap.best();
++        java.util.Collection<Long> src = t != null && t.starts.size() >= ref.size() ? t.starts : ref;
++        long[] r = new long[src.size()];
++        int k = 0;
++        for (Long v : src) {
++            if (k >= r.length) break;
++            r[k++] = v;
++        }
++        return k == r.length ? r : Arrays.copyOf(r, k);
++    }
++
++    static int refCount() {
++        SubsTap.Times t = SubsTap.best();
++        return Math.max(ref.size(), t != null ? t.starts.size() : 0);
++    }
++
++    /** The fps conversion titulky.com says this file needs for our video, -1 when not known. */
++    static int priorFactor(Track tr) {
++        if (tr == null || tr.fps <= 0 || PlayerActivity.player == null || PlayerActivity.player.getVideoFormat() == null) return -1;
++        double v = PlayerActivity.player.getVideoFormat().frameRate;
++        String a = fpsName(tr.fps), b = fpsName(v);
++        if (a == null || b == null) return -1;
++        if (a.equals(b)) return 0;
++        String label = a + " → " + b;
++        for (int i = 0; i < FACTOR_LABELS.length; i++) if (FACTOR_LABELS[i].equals(label)) return i;
++        return -1;
++    }
++
++    private static String fpsName(double f) {
++        if (Math.abs(f - 23.976) < 0.02) return "23,976";
++        if (Math.abs(f - 24) < 0.02) return "24";
++        if (Math.abs(f - 25) < 0.05) return "25";
++        return null;
 +    }
 +
 +    // ------------------------------------------------------------ remembered sync per film + subtitle file
@@ -977,7 +1031,7 @@ index 0000000..12ac6fd
 +        if (activity == null || videoId == null || off || current < 0 || current >= tracks.size()) return;
 +        String sig = signature(tracks.get(current));
 +        prefs(activity).edit()
-+                .putString("sync|" + videoId + "|" + sig, delayMs + "," + factorIndex)
++                .putString("sync|" + videoId + "|" + sig, delayMs + "," + factorIndex + "," + (userAdjusted ? 1 : 0))
 +                .putString("track|" + videoId, sig)
 +                .apply();
 +    }
@@ -992,6 +1046,7 @@ index 0000000..12ac6fd
 +            delayMs = Long.parseLong(p[0]);
 +            int f = Integer.parseInt(p[1]);
 +            factorIndex = f >= 0 && f < FACTORS.length ? f : 0;
++            userAdjusted = p.length > 2 && p[2].equals("1");
 +            return true;
 +        } catch (Exception e) {
 +            return false;
@@ -1064,8 +1119,9 @@ index 0000000..12ac6fd
 +            String st = "state: tracks=" + tracks.size() + " current=" + current + " off=" + off + " refTrack=" + refInfo();
 +            if (!st.equals(lastState)) Log.d(TAG, st + " ref=" + ref.size());   // only changes, so the log keeps the fetch lines
 +            lastState = st;
-+            if (current >= 0 && ref.size() >= 15 && ref.size() >= analyzedAt + 3) {
-+                analyzedAt = ref.size();
++            int n = refCount();
++            if (current >= 0 && n >= 15 && n >= analyzedAt + 3) {
++                analyzedAt = n;
 +                analyze();
 +            }
 +        }
@@ -1116,6 +1172,7 @@ index 0000000..12ac6fd
 +        off = false;
 +        if (switched) {
 +            // every subtitle file has its own timing: take what was found last time, else start from zero
++            userAdjusted = false;
 +            restoredSync = loadSync(i);
 +            if (!restoredSync) {
 +                delayMs = 0;
@@ -1188,16 +1245,14 @@ index 0000000..12ac6fd
 +    static void analyze() {
 +        if (current < 0 || current >= tracks.size()) return;
 +        Track tr = tracks.get(current);
-+        long[] r = new long[ref.size()];
-+        int k = 0;
-+        for (Long v : ref) r[k++] = v;
++        long[] r = reference();
 +        if (r.length < 15 || tr.starts.length < 20) return;
 +
 +        int bestF = 0;
 +        long bestD = 0;
 +        int bestScore = -1;
-+        int plainScore = -1;
-+        long plainD = 0;
++        int[] scores = new int[FACTORS.length];
++        long[] delays = new long[FACTORS.length];
 +        for (int fi = 0; fi < FACTORS.length; fi++) {
 +            double f = FACTORS[fi];
 +            // histogram of differences (100 ms bins) between reference starts and mapped subtitle starts
@@ -1222,25 +1277,29 @@ index 0000000..12ac6fd
 +            }
 +            long d = refine(r, tr, f, peak * 100);
 +            int score = matches(r, tr, f, d);
-+            if (fi == 0) {
-+                plainScore = score;
-+                plainD = d;
-+            }
++            scores[fi] = score;
++            delays[fi] = d;
 +            if (score > bestScore) {
 +                bestScore = score;
 +                bestF = fi;
 +                bestD = d;
 +            }
 +        }
-+        // a changed frame rate must clearly beat the plain shift, otherwise near-identical rates win by noise
-+        if (bestF != 0 && bestScore < plainScore + Math.max(4, r.length / 12)) {
-+            bestF = 0;
-+            bestD = plainD;
-+            bestScore = plainScore;
++        // The base is the plain shift, or the fps conversion titulky.com names for this file when it fits about as well
++        // (23.976 vs 24 differ by only 3.6 s an hour, so the first minutes alone can't tell them apart).
++        int base = 0;
++        int prior = priorFactor(tr);
++        if (prior > 0 && scores[prior] >= scores[0] - 1) base = prior;
++        // any other frame rate must clearly beat the base, otherwise near-identical rates win by noise
++        if (bestF != base && bestScore < scores[base] + Math.max(4, r.length / 12)) {
++            bestF = base;
++            bestD = delays[base];
++            bestScore = scores[base];
 +        }
 +        int nowScore = matches(r, tr, factor(), delayMs);
 +        double ratio = bestScore / (double) r.length;
-+        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore);
++        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore
++                + " prior=" + (prior >= 0 ? FACTOR_LABELS[prior] : "?") + " src=" + (r.length == ref.size() ? "screen" : "ahead"));
 +        if (bestScore < 10 || ratio < 0.3) {
 +            status = "Měřím… (" + r.length + " vět)";
 +            return;
@@ -1264,9 +1323,15 @@ index 0000000..12ac6fd
 +        }
 +        sugFactor = bestF;
 +        sugDelay = bestD;
-+        status = "Návrh: " + suggestionText();
-+        boolean dismissed = dismissedFactor == bestF && Math.abs(dismissedDelay - bestD) < 1000;
-+        if (!dismissed && activity != null) SubsPanel.showSuggestion(activity);
++        if (userAdjusted) {
++            // the user set it by hand: leave it, just offer it in the panel
++            status = "Návrh: " + suggestionText();
++            return;
++        }
++        String what = suggestionText();
++        applySuggestion();
++        status = "Upraveno: " + what;
++        if (activity != null) SubsPanel.showApplied(activity, what);
 +    }
 +
 +    private static int candF = -1;
@@ -1478,10 +1543,10 @@ index 0000000..12ac6fd
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..4884699
+index 0000000..6837158
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,431 @@
+@@ -0,0 +1,466 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1676,12 +1741,12 @@ index 0000000..4884699
 +        if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null)
 +            fps = PlayerActivity.player.getVideoFormat().frameRate;
 +        delayValue = stepper(a, col, "Zpoždění (podržet OK = 1 s)", SubsPanel::delayText,
-+                big -> { Subs.delayMs -= big ? 1000 : 100; Subs.refresh(); },
-+                big -> { Subs.delayMs += big ? 1000 : 100; Subs.refresh(); });
++                big -> { Subs.userAdjusted = true; Subs.delayMs -= big ? 1000 : 100; Subs.refresh(); },
++                big -> { Subs.userAdjusted = true; Subs.delayMs += big ? 1000 : 100; Subs.refresh(); });
 +        fpsValue = stepper(a, col, "Snímkování" + (fps > 0 ? String.format(Locale.ROOT, " (video %.3f)", fps).replace('.', ',') : ""),
 +                () -> Subs.FACTOR_LABELS[Subs.factorIndex],
-+                big -> { Subs.factorIndex = (Subs.factorIndex + Subs.FACTORS.length - 1) % Subs.FACTORS.length; Subs.refresh(); },
-+                big -> { Subs.factorIndex = (Subs.factorIndex + 1) % Subs.FACTORS.length; Subs.refresh(); });
++                big -> { Subs.userAdjusted = true; Subs.factorIndex = (Subs.factorIndex + Subs.FACTORS.length - 1) % Subs.FACTORS.length; Subs.refresh(); },
++                big -> { Subs.userAdjusted = true; Subs.factorIndex = (Subs.factorIndex + 1) % Subs.FACTORS.length; Subs.refresh(); });
 +        stepper(a, col, "Velikost", () -> p.getInt("size", 100) + " %",
 +                big -> { p.edit().putInt("size", Math.max(50, p.getInt("size", 100) - 10)).apply(); Subs.applyStyle(a); },
 +                big -> { p.edit().putInt("size", Math.min(250, p.getInt("size", 100) + 10)).apply(); Subs.applyStyle(a); });
@@ -1711,7 +1776,7 @@ index 0000000..4884699
 +        String s;
 +        if (Subs.current < 0) s = "Automatické srovnání funguje pro stažené titulky.";
 +        else if (Subs.embeddedTextGroups().isEmpty()) s = "Film nemá vestavěné titulky, podle kterých by šlo časování změřit.";
-+        else if (Subs.status.isEmpty()) s = "Měřím časování… (" + Subs.ref.size() + " vět)";
++        else if (Subs.status.isEmpty()) s = "Měřím časování… (" + Subs.refCount() + " vět)";
 +        else s = Subs.status;
 +        statusView.setText(s);
 +        boolean sug = Subs.sugFactor >= 0 && Subs.current >= 0;
@@ -1875,6 +1940,41 @@ index 0000000..4884699
 +        }, 15000);
 +    }
 +
++    private static View note;
++
++    /** Short notice in the top right corner that the timing was changed; needs no answer and goes away by itself. */
++    static void showApplied(PlayerActivity a, String what) {
++        if (panel != null) {
++            refresh();
++            return;
++        }
++        FrameLayout root = a.findViewById(android.R.id.content);
++        if (note != null && note.getParent() != null) ((ViewGroup) note.getParent()).removeView(note);
++        TextView v = new TextView(a);
++        String t1 = "Titulky upraveny";
++        String t3 = "doladit: tlačítko titulků";
++        String text = t1 + "\n" + what + "\n" + t3;
++        SpannableString s = new SpannableString(text);
++        s.setSpan(new ForegroundColorSpan(GREEN), 0, t1.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        int st = text.length() - t3.length();
++        s.setSpan(new ForegroundColorSpan(StremioUi.DIM), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        s.setSpan(new RelativeSizeSpan(0.85f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        v.setText(s);
++        v.setTextColor(Color.WHITE);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        v.setBackground(round(StremioUi.PANEL_BG, dp(12)));
++        v.setPadding(dp(14), dp(9), dp(14), dp(9));
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
++        lp.setMargins(0, dp(16), dp(16), 0);
++        root.addView(v, lp);
++        note = v;
++        final View mine = v;
++        handler.postDelayed(() -> {
++            if (mine.getParent() != null) ((ViewGroup) mine.getParent()).removeView(mine);
++            if (note == mine) note = null;
++        }, 7000);
++    }
++
 +    static void hideBubble() {
 +        if (bubble == null) return;
 +        ViewGroup p = (ViewGroup) bubble.getParent();
@@ -1913,12 +2013,213 @@ index 0000000..4884699
 +        return StremioUi.dp(v);
 +    }
 +}
+diff --git a/app/src/main/java/com/brouken/player/SubsTap.java b/app/src/main/java/com/brouken/player/SubsTap.java
+new file mode 100644
+index 0000000..2386aa6
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/SubsTap.java
+@@ -0,0 +1,195 @@
++package com.brouken.player;
++
++import android.net.Uri;
++import android.util.SparseArray;
++
++import androidx.annotation.Nullable;
++import androidx.media3.common.C;
++import androidx.media3.common.DataReader;
++import androidx.media3.common.Format;
++import androidx.media3.common.util.ParsableByteArray;
++import androidx.media3.extractor.Extractor;
++import androidx.media3.extractor.ExtractorInput;
++import androidx.media3.extractor.ExtractorOutput;
++import androidx.media3.extractor.ExtractorsFactory;
++import androidx.media3.extractor.PositionHolder;
++import androidx.media3.extractor.SeekMap;
++import androidx.media3.extractor.TrackOutput;
++
++import java.io.IOException;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.ConcurrentSkipListSet;
++import java.util.concurrent.atomic.AtomicInteger;
++
++/**
++ * Reads the start times of the embedded subtitle tracks while the file is being loaded, i.e. up to the whole
++ * buffer (about a minute) ahead of what is on screen. Only times are recorded; all data passes through unchanged.
++ * Gives the automatic subtitle sync its reference much sooner than waiting for the cues to be shown.
++ */
++final class SubsTap {
++
++    /** Start times (ms) of one embedded text track. */
++    static final class Times {
++        volatile String lang;
++        volatile boolean forced;
++        final ConcurrentSkipListSet<Long> starts = new ConcurrentSkipListSet<>();
++
++        void add(long ms) {
++            Long lo = starts.floor(ms), hi = starts.ceiling(ms);
++            if ((lo == null || ms - lo > 300) && (hi == null || hi - ms > 300)) starts.add(ms);
++        }
++    }
++
++    static final Map<Integer, Times> tracks = new ConcurrentHashMap<>();
++    private static final AtomicInteger nextKey = new AtomicInteger();
++
++    static void clear() {
++        tracks.clear();
++    }
++
++    /** The non-forced track with the most sentences so far, or null. */
++    @Nullable
++    static Times best() {
++        Times best = null;
++        for (Times t : tracks.values()) {
++            if (t.forced) continue;
++            if (best == null || t.starts.size() > best.starts.size()) best = t;
++        }
++        return best;
++    }
++
++    static ExtractorsFactory wrap(ExtractorsFactory inner) {
++        return new ExtractorsFactory() {
++            @Override
++            public Extractor[] createExtractors() {
++                return wrapAll(inner.createExtractors());
++            }
++
++            @SuppressWarnings("deprecation")
++            @Override
++            public ExtractorsFactory experimentalSetTextTrackTranscodingEnabled(boolean enabled) {
++                inner.experimentalSetTextTrackTranscodingEnabled(enabled);
++                return this;
++            }
++
++            @Override
++            public ExtractorsFactory setSubtitleParserFactory(androidx.media3.extractor.text.SubtitleParser.Factory f) {
++                inner.setSubtitleParserFactory(f);
++                return this;
++            }
++
++            @Override
++            public Extractor[] createExtractors(Uri uri, Map<String, List<String>> responseHeaders) {
++                return wrapAll(inner.createExtractors(uri, responseHeaders));
++            }
++        };
++    }
++
++    private static Extractor[] wrapAll(Extractor[] in) {
++        Extractor[] out = new Extractor[in.length];
++        for (int i = 0; i < in.length; i++) out[i] = new TapExtractor(in[i]);
++        return out;
++    }
++
++    private static final class TapExtractor implements Extractor {
++        private final Extractor inner;
++
++        TapExtractor(Extractor inner) {
++            this.inner = inner;
++        }
++
++        @Override
++        public boolean sniff(ExtractorInput input) throws IOException {
++            return inner.sniff(input);
++        }
++
++        @Override
++        public void init(ExtractorOutput output) {
++            inner.init(new TapOutput(output));
++        }
++
++        @Override
++        public int read(ExtractorInput input, PositionHolder seekPosition) throws IOException {
++            return inner.read(input, seekPosition);
++        }
++
++        @Override
++        public void seek(long position, long timeUs) {
++            inner.seek(position, timeUs);
++        }
++
++        @Override
++        public void release() {
++            inner.release();
++        }
++
++        @Override
++        public Extractor getUnderlyingImplementation() {
++            return inner.getUnderlyingImplementation();
++        }
++    }
++
++    private static final class TapOutput implements ExtractorOutput {
++        private final ExtractorOutput inner;
++        private final SparseArray<TrackOutput> made = new SparseArray<>();
++
++        TapOutput(ExtractorOutput inner) {
++            this.inner = inner;
++        }
++
++        @Override
++        public TrackOutput track(int id, int type) {
++            TrackOutput t = made.get(id);
++            if (t != null) return t;
++            t = inner.track(id, type);
++            if (type == C.TRACK_TYPE_TEXT) t = new TapTrack(t);
++            made.put(id, t);
++            return t;
++        }
++
++        @Override
++        public void endTracks() {
++            inner.endTracks();
++        }
++
++        @Override
++        public void seekMap(SeekMap seekMap) {
++            inner.seekMap(seekMap);
++        }
++    }
++
++    private static final class TapTrack implements TrackOutput {
++        private final TrackOutput inner;
++        private final Times times = new Times();
++
++        TapTrack(TrackOutput inner) {
++            this.inner = inner;
++            tracks.put(nextKey.incrementAndGet(), times);
++        }
++
++        @Override
++        public void format(Format format) {
++            times.lang = format.language;
++            times.forced = (format.selectionFlags & C.SELECTION_FLAG_FORCED) != 0;
++            inner.format(format);
++        }
++
++        @Override
++        public int sampleData(DataReader input, int length, boolean allowEndOfInput, int sampleDataPart) throws IOException {
++            return inner.sampleData(input, length, allowEndOfInput, sampleDataPart);
++        }
++
++        @Override
++        public void sampleData(ParsableByteArray data, int length, int sampleDataPart) {
++            inner.sampleData(data, length, sampleDataPart);
++        }
++
++        @Override
++        public void sampleMetadata(long timeUs, int flags, int size, int offset, @Nullable CryptoData cryptoData) {
++            if (timeUs >= 0 && size > 0) times.add(timeUs / 1000);
++            inner.sampleMetadata(timeUs, flags, size, offset, cryptoData);
++        }
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..a4e34b7
+index 0000000..136364d
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,456 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -2116,7 +2417,9 @@ index 0000000..a4e34b7
 +                List<Subs.Line> lines = Subs.parse(body);
 +                if (lines.size() < 10) continue;
 +                String lang = s.optString("lang", "cs").toLowerCase(Locale.ROOT);
-+                found2.add(new Subs.Track(addon.toLowerCase(Locale.ROOT).contains("titulky") ? "Titulky.com" : addon, Subs.langKey(lang), perAddon + 1, lines));
++                Subs.Track tr = new Subs.Track(addon.toLowerCase(Locale.ROOT).contains("titulky") ? "Titulky.com" : addon, Subs.langKey(lang), perAddon + 1, lines);
++                detail(client, tr, s.optString("id", ""));
++                found2.add(tr);
 +                perAddon++;
 +            }
 +        }
@@ -2135,6 +2438,13 @@ index 0000000..a4e34b7
 +        for (Subs.Track t : local) if (!sorted.contains(t)) sorted.add(t);
 +        for (Subs.Track t : found2) if (t.lang.equals("sk") && !sorted.contains(t)) sorted.add(t);
 +        for (Subs.Track t : found2) if (!sorted.contains(t)) sorted.add(t);
++        // among the Czech ones, files made for the same release as our video first (usually need no shift at all)
++        final String fn = fileName;
++        List<Subs.Track> cs = new ArrayList<>();
++        for (Subs.Track t : sorted) if (t.lang.equals("cs") && !local.contains(t)) cs.add(t);
++        List<Subs.Track> csSorted = new ArrayList<>(cs);
++        java.util.Collections.sort(csSorted, (x, y) -> releaseScore(y.release, fn) - releaseScore(x.release, fn));
++        for (int i = 0, j = 0; i < sorted.size(); i++) if (cs.contains(sorted.get(i))) sorted.set(i, csSorted.get(j++));
 +
 +        final String vid = videoId;
 +        final String info = found[1] + (series ? " S" + season + "E" + episode : (found[2] != null ? " (" + found[2] + ")" : ""));
@@ -2316,6 +2626,50 @@ index 0000000..a4e34b7
 +            ResponseBody body = r.body();
 +            return body == null ? null : body.bytes();
 +        }
++    }
++
++    private final java.util.Map<String, String[]> details = new java.util.HashMap<>();
++
++    /** Frame rate and release name from the titulky.com page of this subtitle file (ids like cs_427710, titulky-427710). */
++    private void detail(OkHttpClient client, Subs.Track tr, String subId) {
++        Matcher m = Pattern.compile("(\\d{4,})$").matcher(subId);
++        if (!m.find()) return;
++        String id = m.group(1);
++        String[] d = details.get(id);
++        if (d == null) {
++            d = new String[2];
++            try {
++                String html = get(client, "https://www.titulky.com/?Detail=" + id);
++                Matcher f = Pattern.compile("FPS:</span>\\s*([0-9]+(?:[.,][0-9]+)?)").matcher(html);
++                if (f.find()) d[0] = f.group(1).replace(',', '.');
++                Matcher r = Pattern.compile("alternateName'>([^<]+)<").matcher(html);
++                if (r.find()) d[1] = r.group(1).trim();
++            } catch (Exception e) {
++                Log.w(TAG, "detail " + id + ": " + e);
++            }
++            details.put(id, d);
++        }
++        try {
++            if (d[0] != null) tr.fps = Double.parseDouble(d[0]);
++        } catch (NumberFormatException ignored) {
++        }
++        tr.release = d[1];
++        Log.d(TAG, "detail " + id + ": fps=" + d[0] + " release=" + d[1]);
++    }
++
++    /** How well a subtitle's release name matches our file name: shared words, the group and resolution count most. */
++    static int releaseScore(String release, String fileName) {
++        if (release == null || fileName == null) return 0;
++        String[] a = release.toLowerCase(Locale.ROOT).split("[^a-z0-9]+");
++        String f = " " + fileName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ") + " ";
++        int score = 0;
++        for (int i = 0; i < a.length; i++) {
++            String w = a[i];
++            if (w.length() < 2 || !f.contains(" " + w + " ")) continue;
++            boolean strong = i == a.length - 1 || w.matches("\\d{3,4}p|web|webrip|bluray|remux|hdtv|h265|x265|h264|x264|hdr|dv");
++            score += strong ? 3 : 1;
++        }
++        return score;
 +    }
 +
 +    private void toast(String text) {
