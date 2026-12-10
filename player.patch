@@ -238,10 +238,10 @@ index 97673c7..00e64e2 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..3b2ba97
+index 0000000..7339491
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,565 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -761,6 +761,11 @@ index 0000000..3b2ba97
 +                if (sel) focus = v;
 +            }
 +        }
++        if (card.getChildCount() == 1) {
++            TextView none = SubsPanel.item(activity, "Žádná zvuková stopa k výběru", null, false);
++            none.setOnClickListener(x -> closeAudio());
++            card.addView(none);
++        }
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 +        lp.setMargins(0, dp(56), dp(20), 0);
 +        root.addView(card, lp);
@@ -804,10 +809,10 @@ index 0000000..3b2ba97
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..d32f845
+index 0000000..87ab2df
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,570 @@
+@@ -0,0 +1,631 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -892,6 +897,7 @@ index 0000000..d32f845
 +    static long delayMs = 0;
 +    static int factorIndex = 0;
 +    static String info = "";
++    static String videoId = null;     // IMDb id (series: tt…:s:e) of the film, for remembering the sync
 +
 +    // reference cue start times (ms) from the hidden embedded subtitle track
 +    static final TreeSet<Long> ref = new TreeSet<>();
@@ -952,7 +958,53 @@ index 0000000..d32f845
 +        dismissedFactor = -1;
 +        dismissedDelay = Long.MIN_VALUE;
 +        shownKey = null;
++        videoId = null;
++        restoredSync = false;
 +    }
++
++    // ------------------------------------------------------------ remembered sync per film + subtitle file
++
++    static String signature(Track t) {
++        int n = t.starts.length;
++        return n + "_" + (n > 0 ? t.starts[0] : 0) + "_" + (n > 0 ? t.starts[n - 1] : 0);
++    }
++
++    /** Remembers delay + fps for this film and subtitle file, and which file was on screen. */
++    private static void saveSync() {
++        if (activity == null || videoId == null || off || current < 0 || current >= tracks.size()) return;
++        String sig = signature(tracks.get(current));
++        prefs(activity).edit()
++                .putString("sync|" + videoId + "|" + sig, delayMs + "," + factorIndex)
++                .putString("track|" + videoId, sig)
++                .apply();
++    }
++
++    /** @return true when a remembered sync was loaded for track i. */
++    private static boolean loadSync(int i) {
++        if (activity == null || videoId == null || i < 0 || i >= tracks.size()) return false;
++        String v = prefs(activity).getString("sync|" + videoId + "|" + signature(tracks.get(i)), null);
++        if (v == null) return false;
++        try {
++            String[] p = v.split(",");
++            delayMs = Long.parseLong(p[0]);
++            int f = Integer.parseInt(p[1]);
++            factorIndex = f >= 0 && f < FACTORS.length ? f : 0;
++            return true;
++        } catch (Exception e) {
++            return false;
++        }
++    }
++
++    /** Index of the subtitle file used last time for this film, or -1. */
++    static int rememberedTrack() {
++        if (activity == null || videoId == null) return -1;
++        String sig = prefs(activity).getString("track|" + videoId, null);
++        if (sig == null) return -1;
++        for (int i = 0; i < tracks.size(); i++) if (signature(tracks.get(i)).equals(sig)) return i;
++        return -1;
++    }
++
++    static boolean restoredSync = false;
 +
 +    private static final Runnable TICK = new Runnable() {
 +        @Override
@@ -1019,6 +1071,7 @@ index 0000000..d32f845
 +    }
 +
 +    static void refresh() {
++        saveSync();
 +        shownKey = "\u0000";
 +    }
 +
@@ -1053,8 +1106,21 @@ index 0000000..d32f845
 +    }
 +
 +    static void showOurs(int i) {
++        boolean switched = current != i;
 +        current = i;
 +        off = false;
++        if (switched) {
++            // every subtitle file has its own timing: take what was found last time, else start from zero
++            restoredSync = loadSync(i);
++            if (!restoredSync) {
++                delayMs = 0;
++                factorIndex = 0;
++                status = "";
++            } else {
++                status = "Časování z minula ✓";
++            }
++            sugFactor = -1;
++        }
 +        refresh();
 +        if (PlayerActivity.player == null) return;
 +        // embedded track stays selected (hidden) as the timing reference
@@ -1806,10 +1872,10 @@ index 0000000..584da0e
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..e59323e
+index 0000000..95e8226
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,376 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -1951,6 +2017,7 @@ index 0000000..e59323e
 +        String videoId = series && season > 0 ? id + ":" + season + ":" + episode : id;
 +
 +        List<Subs.Track> found2 = new ArrayList<>();
++        List<Subs.Track> local = readLocal(videoId);
 +        for (String base : bases) {
 +            String addon = addonName(client, base);
 +            JSONArray arr;
@@ -1988,17 +2055,25 @@ index 0000000..e59323e
 +                perAddon++;
 +            }
 +        }
++        found2.addAll(local);
 +        if (found2.isEmpty()) {
 +            toast("Titulky: nic pro " + found[1] + (series ? " S" + season + "E" + episode : ""));
 +            return;
 +        }
 +        // Czech first, then Slovak, keeping the addon order
 +        List<Subs.Track> sorted = new ArrayList<>();
-+        for (String l : new String[]{"cs", "sk"}) for (Subs.Track t : found2) if (t.lang.equals(l)) sorted.add(t);
++        // Czech from the addons, then our translations, then Slovak
++        for (Subs.Track t : found2) if (t.lang.equals("cs") && !local.contains(t)) sorted.add(t);
++        for (Subs.Track t : local) if (!sorted.contains(t)) sorted.add(t);
++        for (Subs.Track t : found2) if (t.lang.equals("sk") && !sorted.contains(t)) sorted.add(t);
 +        for (Subs.Track t : found2) if (!sorted.contains(t)) sorted.add(t);
 +
++        final String vid = videoId;
 +        final String info = found[1] + (series ? " S" + season + "E" + episode : (found[2] != null ? " (" + found[2] + ")" : ""));
-+        activity.runOnUiThread(() -> apply(sorted, info, 0));
++        activity.runOnUiThread(() -> {
++            Subs.videoId = vid;
++            apply(sorted, info, 0);
++        });
 +    }
 +
 +    private void apply(List<Subs.Track> list, String info, int attempt) {
@@ -2025,12 +2100,53 @@ index 0000000..e59323e
 +            Subs.showEmbedded(embeddedCs, 0);
 +            Toast.makeText(activity, "Titulky: vestavěné české (staženo dalších " + list.size() + ")", Toast.LENGTH_LONG).show();
 +        } else {
-+            Subs.showOurs(0);
-+            Subs.Track t = list.get(0);
-+            Toast.makeText(activity, "Titulky: " + info + " – " + t.addon + " " + t.number + " (celkem " + list.size() + ")", Toast.LENGTH_LONG).show();
++            int last = Subs.rememberedTrack();
++            int pick = last >= 0 ? last : 0;
++            Subs.showOurs(pick);
++            Subs.Track t = list.get(pick);
++            String extra = Subs.restoredSync ? " · časování z minula" : "";
++            Toast.makeText(activity, "Titulky: " + info + " – " + t.addon + " " + t.number + " (celkem " + list.size() + ")" + extra, Toast.LENGTH_LONG).show();
 +        }
 +    }
 +
++
++    /**
++     * Subtitles prepared on the projector itself (e.g. a Czech translation of Slovak subtitles):
++     * files/subs/<imdb id>/*.srt, for series files/subs/<id>_<season>_<episode>/. The language is the file name
++     * prefix ("cs_…", "sk_…"), Czech when missing.
++     */
++    private List<Subs.Track> readLocal(String videoId) {
++        List<Subs.Track> out = new ArrayList<>();
++        try {
++            File dir = activity.getExternalFilesDir(null);
++            if (dir == null) return out;
++            File[] files = new File(new File(dir, "subs"), videoId.replace(':', '_')).listFiles();
++            if (files == null) return out;
++            java.util.Arrays.sort(files);
++            int n = 0;
++            for (File f : files) {
++                String fn = f.getName().toLowerCase(Locale.ROOT);
++                if (!(fn.endsWith(".srt") || fn.endsWith(".ass") || fn.endsWith(".ssa") || fn.endsWith(".vtt"))) continue;
++                if (f.length() > 3_000_000) continue;
++                byte[] b = new byte[(int) f.length()];
++                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
++                    int off = 0;
++                    while (off < b.length) {
++                        int r = in.read(b, off, b.length - off);
++                        if (r < 0) break;
++                        off += r;
++                    }
++                }
++                List<Subs.Line> lines = Subs.parse(b);
++                if (lines.size() < 10) continue;
++                String lang = fn.matches("^[a-z]{2}[_.-].*") ? fn.substring(0, 2) : "cs";
++                out.add(new Subs.Track("Přeloženo", Subs.langKey(lang), ++n, lines));
++            }
++        } catch (Exception e) {
++            Log.w(TAG, "local: " + e);
++        }
++        return out;
++    }
 +
 +    private static String addonName(OkHttpClient client, String base) {
 +        try {
