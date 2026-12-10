@@ -809,10 +809,10 @@ index 0000000..7339491
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..87ab2df
+index 0000000..23a129d
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,631 @@
+@@ -0,0 +1,657 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -960,6 +960,7 @@ index 0000000..87ab2df
 +        shownKey = null;
 +        videoId = null;
 +        restoredSync = false;
++        candF = -1;
 +    }
 +
 +    // ------------------------------------------------------------ remembered sync per film + subtitle file
@@ -1059,7 +1060,7 @@ index 0000000..87ab2df
 +            lastHousekeeping = now;
 +            ensureReferenceTrack();
 +            Log.d(TAG, "state: tracks=" + tracks.size() + " current=" + current + " off=" + off + " ref=" + ref.size() + " refTrack=" + refInfo());
-+            if (current >= 0 && ref.size() >= 15 && ref.size() >= analyzedAt + 4) {
++            if (current >= 0 && ref.size() >= 25 && ref.size() >= analyzedAt + 4) {
 +                analyzedAt = ref.size();
 +                analyze();
 +            }
@@ -1120,6 +1121,7 @@ index 0000000..87ab2df
 +                status = "Časování z minula ✓";
 +            }
 +            sugFactor = -1;
++            candF = -1;
 +        }
 +        refresh();
 +        if (PlayerActivity.player == null) return;
@@ -1185,11 +1187,13 @@ index 0000000..87ab2df
 +        long[] r = new long[ref.size()];
 +        int k = 0;
 +        for (Long v : ref) r[k++] = v;
-+        if (r.length < 15 || tr.starts.length < 20) return;
++        if (r.length < 25 || tr.starts.length < 20) return;
 +
 +        int bestF = 0;
 +        long bestD = 0;
 +        int bestScore = -1;
++        int plainScore = -1;
++        long plainD = 0;
 +        for (int fi = 0; fi < FACTORS.length; fi++) {
 +            double f = FACTORS[fi];
 +            // histogram of differences (100 ms bins) between reference starts and mapped subtitle starts
@@ -1214,23 +1218,42 @@ index 0000000..87ab2df
 +            }
 +            long d = refine(r, tr, f, peak * 100);
 +            int score = matches(r, tr, f, d);
++            if (fi == 0) {
++                plainScore = score;
++                plainD = d;
++            }
 +            if (score > bestScore) {
 +                bestScore = score;
 +                bestF = fi;
 +                bestD = d;
 +            }
 +        }
++        // a changed frame rate must clearly beat the plain shift, otherwise near-identical rates win by noise
++        if (bestF != 0 && bestScore < plainScore + Math.max(4, r.length / 12)) {
++            bestF = 0;
++            bestD = plainD;
++            bestScore = plainScore;
++        }
 +        int nowScore = matches(r, tr, factor(), delayMs);
 +        double ratio = bestScore / (double) r.length;
 +        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore);
-+        if (bestScore < 10 || ratio < 0.35) {
++        if (bestScore < 15 || ratio < 0.3) {
 +            status = "Měřím… (" + r.length + " vět)";
 +            return;
 +        }
 +        boolean differs = bestF != factorIndex || Math.abs(bestD - delayMs) > 200;
-+        if (!differs || bestScore <= nowScore + Math.max(4, r.length / 10)) {
++        if (!differs || bestScore <= nowScore + Math.max(5, r.length / 8)) {
 +            status = "Titulky sedí ✓";
 +            sugFactor = -1;
++            candF = -1;
++            return;
++        }
++        // only suggest what two measurements in a row agree on
++        boolean stable = candF == bestF && Math.abs(candD - bestD) < 300;
++        candF = bestF;
++        candD = bestD;
++        if (!stable) {
++            status = "Ověřuji návrh…";
 +            return;
 +        }
 +        sugFactor = bestF;
@@ -1239,6 +1262,9 @@ index 0000000..87ab2df
 +        boolean dismissed = dismissedFactor == bestF && Math.abs(dismissedDelay - bestD) < 1000;
 +        if (!dismissed && activity != null) SubsPanel.showSuggestion(activity);
 +    }
++
++    private static int candF = -1;
++    private static long candD;
 +
 +    static String suggestionText() {
 +        if (sugFactor < 0) return "";
