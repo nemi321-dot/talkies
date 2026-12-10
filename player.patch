@@ -809,10 +809,10 @@ index 0000000..7339491
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..23a129d
+index 0000000..2bfddbf
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,657 @@
+@@ -0,0 +1,659 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1060,7 +1060,7 @@ index 0000000..23a129d
 +            lastHousekeeping = now;
 +            ensureReferenceTrack();
 +            Log.d(TAG, "state: tracks=" + tracks.size() + " current=" + current + " off=" + off + " ref=" + ref.size() + " refTrack=" + refInfo());
-+            if (current >= 0 && ref.size() >= 25 && ref.size() >= analyzedAt + 4) {
++            if (current >= 0 && ref.size() >= 15 && ref.size() >= analyzedAt + 3) {
 +                analyzedAt = ref.size();
 +                analyze();
 +            }
@@ -1187,7 +1187,7 @@ index 0000000..23a129d
 +        long[] r = new long[ref.size()];
 +        int k = 0;
 +        for (Long v : ref) r[k++] = v;
-+        if (r.length < 25 || tr.starts.length < 20) return;
++        if (r.length < 15 || tr.starts.length < 20) return;
 +
 +        int bestF = 0;
 +        long bestD = 0;
@@ -1237,7 +1237,7 @@ index 0000000..23a129d
 +        int nowScore = matches(r, tr, factor(), delayMs);
 +        double ratio = bestScore / (double) r.length;
 +        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore);
-+        if (bestScore < 15 || ratio < 0.3) {
++        if (bestScore < 10 || ratio < 0.3) {
 +            status = "Měřím… (" + r.length + " vět)";
 +            return;
 +        }
@@ -1249,7 +1249,9 @@ index 0000000..23a129d
 +            return;
 +        }
 +        // only suggest what two measurements in a row agree on
-+        boolean stable = candF == bestF && Math.abs(candD - bestD) < 300;
++        // a very clear result (most sentences match) needs no second look
++        boolean clear = bestScore >= 12 && ratio >= 0.6;
++        boolean stable = clear || (candF == bestF && Math.abs(candD - bestD) < 300);
 +        candF = bestF;
 +        candD = bestD;
 +        if (!stable) {
