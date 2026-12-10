@@ -238,10 +238,10 @@ index 97673c7..00e64e2 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..7339491
+index 0000000..cdfeed6
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,566 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -769,6 +769,7 @@ index 0000000..7339491
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 +        lp.setMargins(0, dp(56), dp(20), 0);
 +        root.addView(card, lp);
++        SubsPanel.shrink(card);
 +        audioPanel = card;
 +        View f = focus != null ? focus : (card.getChildCount() > 1 ? card.getChildAt(1) : null);
 +        if (f != null) card.post(f::requestFocus);
@@ -809,10 +810,10 @@ index 0000000..7339491
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..2bfddbf
+index 0000000..12ac6fd
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,662 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -913,6 +914,7 @@ index 0000000..2bfddbf
 +    private static PlayerActivity activity;
 +    private static String shownKey = null;
 +    private static long lastHousekeeping = 0;
++    private static String lastState = "";
 +
 +    static double factor() {
 +        return FACTORS[factorIndex];
@@ -1059,7 +1061,9 @@ index 0000000..2bfddbf
 +        if (now - lastHousekeeping > 2000) {
 +            lastHousekeeping = now;
 +            ensureReferenceTrack();
-+            Log.d(TAG, "state: tracks=" + tracks.size() + " current=" + current + " off=" + off + " ref=" + ref.size() + " refTrack=" + refInfo());
++            String st = "state: tracks=" + tracks.size() + " current=" + current + " off=" + off + " refTrack=" + refInfo();
++            if (!st.equals(lastState)) Log.d(TAG, st + " ref=" + ref.size());   // only changes, so the log keeps the fetch lines
++            lastState = st;
 +            if (current >= 0 && ref.size() >= 15 && ref.size() >= analyzedAt + 3) {
 +                analyzedAt = ref.size();
 +                analyze();
@@ -1474,10 +1478,10 @@ index 0000000..2bfddbf
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..584da0e
+index 0000000..4884699
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,431 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1550,6 +1554,7 @@ index 0000000..584da0e
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(600), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 +        lp.setMargins(0, dp(52), dp(20), 0);
 +        parent.addView(card, lp);
++        shrink(card);
 +        panel = card;
 +
 +        selectedLang = currentLangKey();
@@ -1880,6 +1885,16 @@ index 0000000..584da0e
 +
 +    // ------------------------------------------------------------------ helpers
 +
++    /** Panels drawn at 85 % so more of the film stays visible; anchored at the top right corner. */
++    static void shrink(View card) {
++        card.setScaleX(0.85f);
++        card.setScaleY(0.85f);
++        card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
++            v.setPivotX(v.getWidth());
++            v.setPivotY(0);
++        });
++    }
++
 +    static GradientDrawable round(int color, int radius) {
 +        GradientDrawable g = new GradientDrawable();
 +        g.setColor(color);
@@ -1900,10 +1915,10 @@ index 0000000..584da0e
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..95e8226
+index 0000000..d95590a
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,401 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -1980,21 +1995,33 @@ index 0000000..95e8226
 +
 +    void start() {
 +        final List<String> bases = readBases(activity);
-+        if (bases.isEmpty()) return;
++        Log.d(TAG, "addons: " + bases.size());
++        if (bases.isEmpty()) {
++            toast("Titulky: chybí soubor s doplňky (titulky.txt)");
++            return;
++        }
 +        new Thread(() -> {
-+            try {
-+                run(bases);
-+            } catch (Exception e) {
-+                Log.w(TAG, "failed: " + e);
-+                toast("Titulky: chyba (" + e.getClass().getSimpleName() + ")");
++            // At the start of a 4K film the stream takes all the bandwidth and these small requests can time out,
++            // so try again a little later before giving up.
++            long[] waits = {0, 6000, 20000};
++            for (int attempt = 0; attempt < waits.length; attempt++) {
++                try {
++                    if (waits[attempt] > 0) Thread.sleep(waits[attempt]);
++                    if (activity.isFinishing()) return;
++                    run(bases);
++                    return;
++                } catch (Exception e) {
++                    Log.w(TAG, "attempt " + (attempt + 1) + " failed: " + e);
++                    if (attempt == waits.length - 1) toast("Titulky: chyba (" + e.getClass().getSimpleName() + ")");
++                }
 +            }
 +        }).start();
 +    }
 +
 +    private void run(List<String> bases) throws Exception {
 +        OkHttpClient client = new OkHttpClient.Builder()
-+                .connectTimeout(10, TimeUnit.SECONDS)
-+                .readTimeout(15, TimeUnit.SECONDS)
++                .connectTimeout(15, TimeUnit.SECONDS)
++                .readTimeout(30, TimeUnit.SECONDS)
 +                .followRedirects(true)
 +                .build();
 +
@@ -2042,10 +2069,12 @@ index 0000000..95e8226
 +            return;
 +        }
 +        String id = found[0];
++        Log.d(TAG, "imdb=" + id + " " + found[1] + " type=" + type + " query=" + query + " year=" + year);
 +        String videoId = series && season > 0 ? id + ":" + season + ":" + episode : id;
 +
 +        List<Subs.Track> found2 = new ArrayList<>();
 +        List<Subs.Track> local = readLocal(videoId);
++        int failures = 0;
 +        for (String base : bases) {
 +            String addon = addonName(client, base);
 +            JSONArray arr;
@@ -2053,9 +2082,14 @@ index 0000000..95e8226
 +                arr = new JSONObject(get(client, base + "/subtitles/" + type + "/" + videoId + ".json")).optJSONArray("subtitles");
 +            } catch (Exception e) {
 +                Log.w(TAG, addon + ": " + e);
++                failures++;
 +                continue;
 +            }
-+            if (arr == null) continue;
++            Log.d(TAG, addon + ": " + (arr == null ? "null" : arr.length() + " subtitles"));
++            if (arr == null) {
++                failures++;   // error page / HTTP error instead of a list
++                continue;
++            }
 +            List<JSONObject> subs = new ArrayList<>();
 +            for (String want : new String[]{"cs", "cz", "sk", "slk", "slo"}) {
 +                for (int i = 0; i < arr.length(); i++) {
@@ -2073,8 +2107,11 @@ index 0000000..95e8226
 +                try {
 +                    body = getBytes(client, url);
 +                } catch (Exception e) {
++                    Log.w(TAG, addon + " download: " + e);
++                    failures++;
 +                    continue;
 +                }
++                if (body == null) failures++;
 +                if (body == null || body.length < 20 || body.length > 3_000_000) continue;
 +                List<Subs.Line> lines = Subs.parse(body);
 +                if (lines.size() < 10) continue;
@@ -2083,7 +2120,10 @@ index 0000000..95e8226
 +                perAddon++;
 +            }
 +        }
++        // nothing because the network failed (not because there are no subtitles): let start() try again
++        if (found2.isEmpty() && failures > 0) throw new java.io.IOException("addons unreachable (" + failures + ")");
 +        found2.addAll(local);
++        Log.d(TAG, "tracks: " + found2.size() + " (local " + local.size() + ")");
 +        if (found2.isEmpty()) {
 +            toast("Titulky: nic pro " + found[1] + (series ? " S" + season + "E" + episode : ""));
 +            return;
