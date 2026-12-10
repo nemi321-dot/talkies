@@ -819,10 +819,10 @@ index 0000000..cdfeed6
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..9041d12
+index 0000000..4051dd6
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,718 @@
+@@ -0,0 +1,722 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1120,7 +1120,9 @@ index 0000000..9041d12
 +            if (!st.equals(lastState)) Log.d(TAG, st + " ref=" + ref.size());   // only changes, so the log keeps the fetch lines
 +            lastState = st;
 +            int n = refCount();
-+            if (current >= 0 && n >= 15 && n >= analyzedAt + 3) {
++            // once the timing fits, only re-check now and then (each check costs CPU on the main thread)
++            int step = status.startsWith("Titulky sedí") || status.startsWith("Upraveno") ? 40 : 3;
++            if (current >= 0 && n >= 15 && n >= analyzedAt + step) {
 +                analyzedAt = n;
 +                analyze();
 +            }
@@ -1256,23 +1258,24 @@ index 0000000..9041d12
 +        for (int fi = 0; fi < FACTORS.length; fi++) {
 +            double f = FACTORS[fi];
 +            // histogram of differences (100 ms bins) between reference starts and mapped subtitle starts
-+            java.util.HashMap<Long, Integer> hist = new java.util.HashMap<>();
++            // plain int array (bins -6000..6000), no boxing: this runs on the main thread
++            int[] hist = HIST;
++            Arrays.fill(hist, 0);
 +            for (long rv : r) {
 +                long lo = (long) Math.floor((rv - 600_000) / f), hi = (long) Math.ceil((rv + 600_000) / f);
 +                int from = lowerBound(tr.starts, lo), to = upperBound(tr.starts, hi);
 +                for (int i = from; i < to; i++) {
 +                    long d = Math.round((rv - tr.starts[i] * f) / 100.0);
-+                    hist.merge(d, 1, Integer::sum);
++                    if (d > -6000 && d < 6000) hist[(int) d + 6000]++;
 +                }
 +            }
 +            long peak = 0;
 +            int peakCount = -1;
-+            for (java.util.Map.Entry<Long, Integer> e : hist.entrySet()) {
-+                long b = e.getKey();
-+                int c = e.getValue() + hist.getOrDefault(b - 1, 0) + hist.getOrDefault(b + 1, 0);
++            for (int b = 1; b < hist.length - 1; b++) {
++                int c = hist[b] + hist[b - 1] + hist[b + 1];
 +                if (c > peakCount) {
 +                    peakCount = c;
-+                    peak = b;
++                    peak = b - 6000;
 +                }
 +            }
 +            long d = refine(r, tr, f, peak * 100);
@@ -1335,6 +1338,7 @@ index 0000000..9041d12
 +    }
 +
 +    private static int candF = -1;
++    private static final int[] HIST = new int[12001];
 +    private static long candD;
 +
 +    static String suggestionText() {
