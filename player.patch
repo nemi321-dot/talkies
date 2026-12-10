@@ -12,7 +12,7 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..c19e506 100644
+index 97673c7..00e64e2 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -308,6 +308,12 @@ public class PlayerActivity extends Activity {
@@ -28,7 +28,17 @@ index 97673c7..c19e506 100644
                  if (bundle != null) {
                      intentReturnResult = bundle.getBoolean(API_RETURN_RESULT);
  
-@@ -618,7 +624,11 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +335,9 @@ public class PlayerActivity extends Activity {
+         playerView.setShowPreviousButton(false);
+         playerView.setShowFastForwardButton(false);
+         playerView.setShowRewindButton(false);
++        // Stremio-like controls of our own (StremioUi) instead of the library controller
++        playerView.setUseController(false);
++        StremioUi.attach(this);
+ 
+         playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
+ 
+@@ -618,7 +627,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -36,12 +46,12 @@ index 97673c7..c19e506 100644
 +        final ImageButton buttonTitulky = new ImageButton(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
 +        buttonTitulky.setImageDrawable(exoSubtitle.getDrawable().getConstantState().newDrawable().mutate());
 +        buttonTitulky.setContentDescription("Titulky");
-+        buttonTitulky.setOnClickListener(v -> SubsPanel.show(this));
++        buttonTitulky.setOnClickListener(v -> StremioUi.show(null));
 +        controls.addView(buttonTitulky);
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +670,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +673,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -50,7 +60,7 @@ index 97673c7..c19e506 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -824,9 +834,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +837,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -60,12 +70,12 @@ index 97673c7..c19e506 100644
      @SuppressLint("GestureBackNavigation")
      @Override
      public boolean onKeyDown(int keyCode, KeyEvent event) {
-+        if (SubsPanel.isOpen())
++        if (StremioUi.isVisible())
 +            return super.onKeyDown(keyCode, event);
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +883,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +886,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -132,23 +142,23 @@ index 97673c7..c19e506 100644
 +            case KeyEvent.KEYCODE_DPAD_DOWN:
 +            case KeyEvent.KEYCODE_CAPTIONS:
 +                if (!controllerVisibleFully) {
-+                    SubsPanel.show(this);
++                    StremioUi.show(null);
 +                    return true;
 +                }
 +                break;
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +945,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +948,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
-+        if (SubsPanel.isOpen())
++        if (StremioUi.isVisible())
 +            return super.onKeyUp(keyCode, event);
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +958,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +961,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -162,18 +172,18 @@ index 97673c7..c19e506 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +975,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +978,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
-+        if (SubsPanel.dispatch(this, event))
++        if (StremioUi.dispatch(event))
 +            return true;
-+        if (SubsPanel.isOpen())
++        if (StremioUi.isVisible())
 +            return super.dispatchKeyEvent(event);
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1246,33 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1249,33 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -203,14 +213,14 @@ index 97673c7..c19e506 100644
 +                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, extractorsFactory))
 +                // High-bitrate 4K REMUX over HTTP: wait for more data after a seek so playback does not stutter
 +                .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
-+                        .setBufferDurationsMs(30_000, 60_000, 6_000, 10_000)
-+                        .setTargetBufferBytes(220 * 1024 * 1024)
++                        .setBufferDurationsMs(30_000, 60_000, 10_000, 12_000)
++                        .setTargetBufferBytes(150 * 1024 * 1024)
 +                        .setPrioritizeTimeOverSizeThresholds(false)
 +                        .build());
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1813,6 +1855,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +1858,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -218,7 +228,7 @@ index 97673c7..c19e506 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2013,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2016,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -226,12 +236,578 @@ index 97673c7..c19e506 100644
      }
  
      void searchSubtitles() {
+diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
+new file mode 100644
+index 0000000..3b2ba97
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/StremioUi.java
+@@ -0,0 +1,560 @@
++package com.brouken.player;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.PorterDuff;
++import android.graphics.RectF;
++import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.KeyEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.ProgressBar;
++import android.widget.TextView;
++
++import androidx.media3.common.C;
++import androidx.media3.common.Format;
++import androidx.media3.common.Player;
++import androidx.media3.common.TrackSelectionOverride;
++import androidx.media3.common.Tracks;
++import androidx.media3.exoplayer.SeekParameters;
++
++import java.util.Locale;
++
++/**
++ * Stremio-like player controls drawn over the video: title at the top, time / seek bar / time below,
++ * play on the left and subtitles + audio on the right. Replaces Just Player's controller on TV.
++ */
++final class StremioUi {
++
++    static final int ACCENT = 0xFF7B5BF5;
++    static final int TRACK = 0xFF2A2650;
++    static final int PANEL_BG = 0xF214122B;
++    static final int ITEM_SELECTED = 0xFF232140;
++    static final int FOCUS_BG = 0xFFE6E6EC;
++    static final int FOCUS_TEXT = 0xFF14122B;
++    static final int DIM = 0xFF9C9AB8;
++
++    private static final long AUTO_HIDE_MS = 5000;
++
++    private static PlayerActivity activity;
++    private static FrameLayout root;
++    private static View top, bottom;
++    private static TextView posView, durView, titleView;
++    private static SeekView seek;
++    private static ImageView playBtn, subsBtn, audioBtn;
++    private static ProgressBar spinner;
++    private static boolean visible;
++    private static long lastInput;
++    private static View audioPanel;
++    private static final Handler handler = new Handler(Looper.getMainLooper());
++
++    static boolean isVisible() {
++        return visible;
++    }
++
++    // ------------------------------------------------------------------ setup
++
++    static void attach(PlayerActivity a) {
++        activity = a;
++        FrameLayout content = a.findViewById(android.R.id.content);
++        if (root != null && root.getParent() != null) ((ViewGroup) root.getParent()).removeView(root);
++        root = new FrameLayout(a);
++        content.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++
++        spinner = new ProgressBar(a);
++        spinner.getIndeterminateDrawable().setColorFilter(ACCENT, PorterDuff.Mode.SRC_IN);
++        spinner.setVisibility(View.GONE);
++        root.addView(spinner, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
++
++        // top: back arrow + title over a gradient
++        LinearLayout t = new LinearLayout(a);
++        t.setOrientation(LinearLayout.HORIZONTAL);
++        t.setGravity(Gravity.CENTER_VERTICAL);
++        t.setPadding(dp(20), dp(14), dp(20), dp(40));
++        t.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0x00000000}));
++        ImageView back = new ImageView(a);
++        back.setImageResource(R.drawable.st_back);
++        t.addView(back, new LinearLayout.LayoutParams(dp(22), dp(22)));
++        titleView = new TextView(a);
++        titleView.setTextColor(Color.WHITE);
++        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
++        titleView.setPadding(dp(12), 0, 0, 0);
++        titleView.setSingleLine(true);
++        t.addView(titleView);
++        top = t;
++        root.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
++
++        // bottom: time · seek bar · time, then the buttons
++        LinearLayout b = new LinearLayout(a);
++        b.setOrientation(LinearLayout.VERTICAL);
++        b.setPadding(dp(16), dp(40), dp(16), dp(10));
++        b.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE6000000, 0x00000000}));
++        LinearLayout row1 = new LinearLayout(a);
++        row1.setGravity(Gravity.CENTER_VERTICAL);
++        posView = timeText(a);
++        durView = timeText(a);
++        seek = new SeekView(a);
++        row1.addView(posView);
++        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(24), 1);
++        slp.setMargins(dp(14), 0, dp(14), 0);
++        row1.addView(seek, slp);
++        row1.addView(durView);
++        b.addView(row1);
++
++        LinearLayout row2 = new LinearLayout(a);
++        row2.setGravity(Gravity.CENTER_VERTICAL);
++        row2.setPadding(0, dp(6), 0, 0);
++        playBtn = button(a, R.drawable.st_pause);
++        playBtn.setOnClickListener(v -> togglePlay());
++        row2.addView(playBtn);
++        View spacer = new View(a);
++        row2.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
++        subsBtn = button(a, R.drawable.st_subs);
++        subsBtn.setOnClickListener(v -> openSubs());
++        audioBtn = button(a, R.drawable.st_audio);
++        audioBtn.setOnClickListener(v -> openAudio());
++        row2.addView(subsBtn);
++        row2.addView(audioBtn);
++        b.addView(row2);
++        bottom = b;
++        root.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
++
++        playBtn.setId(View.generateViewId());
++        subsBtn.setId(View.generateViewId());
++        audioBtn.setId(View.generateViewId());
++        seek.setId(View.generateViewId());
++        playBtn.setNextFocusUpId(seek.getId());
++        subsBtn.setNextFocusUpId(seek.getId());
++        audioBtn.setNextFocusUpId(seek.getId());
++        seek.setNextFocusDownId(playBtn.getId());
++
++        setVisible(false);
++        handler.removeCallbacks(TICK);
++        handler.post(TICK);
++    }
++
++    private static TextView timeText(Context c) {
++        TextView v = new TextView(c);
++        v.setTextColor(Color.WHITE);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        v.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
++        v.setText("00:00:00");
++        return v;
++    }
++
++    private static ImageView button(Context c, int icon) {
++        ImageView v = new ImageView(c);
++        v.setImageResource(icon);
++        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
++        int p = dp(9);
++        v.setPadding(p, p, p, p);
++        v.setFocusable(true);
++        v.setClickable(true);
++        v.setOnFocusChangeListener((x, f) -> {
++            GradientDrawable g = new GradientDrawable();
++            g.setShape(GradientDrawable.OVAL);
++            g.setColor(f ? FOCUS_BG : Color.TRANSPARENT);
++            x.setBackground(g);
++            ((ImageView) x).setColorFilter(f ? FOCUS_TEXT : Color.WHITE, PorterDuff.Mode.SRC_IN);
++        });
++        v.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
++        lp.setMargins(dp(6), 0, dp(6), 0);
++        v.setLayoutParams(lp);
++        return v;
++    }
++
++    // ------------------------------------------------------------------ show / hide
++
++    static void show(View focus) {
++        lastInput = System.currentTimeMillis();
++        if (!visible) setVisible(true);
++        if (focus != null) focus.requestFocus();
++        else if (!anyPanelOpen() && root.findFocus() == null) playBtn.requestFocus();
++    }
++
++    static void hide() {
++        if (anyPanelOpen()) return;
++        setVisible(false);
++    }
++
++    private static void setVisible(boolean v) {
++        visible = v;
++        top.setVisibility(v ? View.VISIBLE : View.GONE);
++        bottom.setVisibility(v ? View.VISIBLE : View.GONE);
++        if (v) {
++            String t = activity.apiTitle;
++            if (t == null && activity.mPrefs != null && activity.mPrefs.mediaUri != null) {
++                Uri u = activity.mPrefs.mediaUri;
++                try {
++                    t = u.getQueryParameter("name");
++                } catch (Exception ignored) {
++                }
++                if (t == null) t = u.getLastPathSegment();
++            }
++            titleView.setText(t == null ? "" : t);
++            update();
++            registerBack();
++        } else {
++            View f = root.findFocus();
++            if (f != null) f.clearFocus();
++            unregisterBack();
++        }
++        Subs.liftForControls(activity, v);
++    }
++
++    static boolean anyPanelOpen() {
++        return SubsPanel.isOpen() || audioPanel != null;
++    }
++
++    private static void setBarFocusable(boolean f) {
++        for (View v : new View[]{seek, playBtn, subsBtn, audioBtn}) v.setFocusable(f);
++    }
++
++    private static void openSubs() {
++        setBarFocusable(false);
++        SubsPanel.show(activity, root);
++    }
++
++    static void panelClosed() {
++        setBarFocusable(true);
++        if (visible) subsBtn.requestFocus();
++        lastInput = System.currentTimeMillis();
++    }
++
++    private static void togglePlay() {
++        if (PlayerActivity.player == null) return;
++        if (PlayerActivity.player.isPlaying()) PlayerActivity.player.pause();
++        else PlayerActivity.player.play();
++        update();
++    }
++
++    // ------------------------------------------------------------------ keys
++
++    /** Called first from PlayerActivity.dispatchKeyEvent; true = consumed. */
++    static boolean dispatch(KeyEvent e) {
++        if (root == null) return false;
++        int k = e.getKeyCode();
++        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
++        if (k == KeyEvent.KEYCODE_BACK) {
++            // Android 13+: BACK goes to the OnBackInvokedCallback registered while something is shown.
++            if (android.os.Build.VERSION.SDK_INT >= 33) return visible || SubsPanel.bubbleShown();
++            if (!down) onBack();
++            return visible || SubsPanel.bubbleShown();
++        }
++        if (SubsPanel.bubbleShown() && !visible && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
++            if (!down) SubsPanel.acceptSuggestion(activity);
++            return true;
++        }
++        lastInput = System.currentTimeMillis();
++        if (visible) {
++            if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE) {
++                if (down) togglePlay();
++                return true;
++            }
++            return false; // the focused view handles it
++        }
++        // controls hidden
++        switch (k) {
++            case KeyEvent.KEYCODE_DPAD_LEFT:
++            case KeyEvent.KEYCODE_DPAD_RIGHT:
++            case KeyEvent.KEYCODE_MEDIA_REWIND:
++            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
++                if (down) {
++                    show(seek);
++                    seek.onKeyDown(k, e);
++                }
++                return true;
++            case KeyEvent.KEYCODE_DPAD_CENTER:
++            case KeyEvent.KEYCODE_ENTER:
++            case KeyEvent.KEYCODE_NUMPAD_ENTER:
++                if (!down) {
++                    togglePlay();
++                    show(playBtn);
++                }
++                return true;
++            case KeyEvent.KEYCODE_DPAD_UP:
++                if (!down) show(playBtn);
++                return true;
++            case KeyEvent.KEYCODE_DPAD_DOWN:
++            case KeyEvent.KEYCODE_CAPTIONS:
++                if (!down) {
++                    show(subsBtn);
++                    openSubs();
++                }
++                return true;
++        }
++        return false;
++    }
++
++    static void onBack() {
++        if (SubsPanel.isOpen()) {
++            SubsPanel.hide();
++        } else if (audioPanel != null) {
++            closeAudio();
++        } else if (visible) {
++            hide();
++        } else if (SubsPanel.bubbleShown()) {
++            SubsPanel.dismissBubble();
++        }
++    }
++
++    private static Object backCallback;
++
++    static void registerBack() {
++        if (android.os.Build.VERSION.SDK_INT < 33 || backCallback != null || activity == null) return;
++        android.window.OnBackInvokedCallback cb = StremioUi::onBack;
++        activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb);
++        backCallback = cb;
++    }
++
++    static void unregisterBack() {
++        if (visible || SubsPanel.bubbleShown()) return;
++        if (android.os.Build.VERSION.SDK_INT < 33 || backCallback == null || activity == null) return;
++        activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) backCallback);
++        backCallback = null;
++    }
++
++    // ------------------------------------------------------------------ ticker
++
++    private static final Runnable TICK = new Runnable() {
++        @Override
++        public void run() {
++            try {
++                tick();
++            } catch (Exception ignored) {
++            }
++            handler.postDelayed(this, 200);
++        }
++    };
++
++    private static void tick() {
++        Player p = PlayerActivity.player;
++        if (p == null || root == null) return;
++        boolean buffering = p.getPlaybackState() == Player.STATE_BUFFERING;
++        spinner.setVisibility(buffering ? View.VISIBLE : View.GONE);
++        if (!visible) return;
++        update();
++        boolean autoHide = p.isPlaying() && !anyPanelOpen() && !seek.seeking()
++                && System.currentTimeMillis() - lastInput > AUTO_HIDE_MS;
++        if (autoHide) hide();
++    }
++
++    private static void update() {
++        Player p = PlayerActivity.player;
++        if (p == null) return;
++        long dur = p.getDuration();
++        long pos = seek.seeking() ? seek.target : p.getCurrentPosition();
++        posView.setText(fmt(pos));
++        durView.setText(dur == C.TIME_UNSET ? "--:--:--" : fmt(dur));
++        playBtn.setImageResource(p.isPlaying() || (p.getPlayWhenReady() && p.getPlaybackState() == Player.STATE_BUFFERING)
++                ? R.drawable.st_pause : R.drawable.st_play);
++        seek.invalidate();
++    }
++
++    static String fmt(long ms) {
++        if (ms < 0) ms = 0;
++        long s = ms / 1000;
++        return String.format(Locale.ROOT, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
++    }
++
++    // ------------------------------------------------------------------ seek bar
++
++    /** Focusable seek bar: ← / → move a target (10 s, 30 s, 1 min steps when held); the seek happens after a short pause. */
++    static final class SeekView extends View {
++        long target = -1;
++        private long lastStep;
++        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final RectF r = new RectF();
++        private final Runnable commit = () -> {
++            if (target >= 0 && PlayerActivity.player != null) {
++                PlayerActivity.player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
++                PlayerActivity.player.seekTo(target);
++            }
++            target = -1;
++            invalidate();
++        };
++
++        SeekView(Context c) {
++            super(c);
++            setFocusable(true);
++        }
++
++        boolean seeking() {
++            return target >= 0;
++        }
++
++        @Override
++        public boolean onKeyDown(int k, KeyEvent e) {
++            boolean fwd = k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
++            boolean back = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND;
++            if ((!fwd && !back) || PlayerActivity.player == null) return super.onKeyDown(k, e);
++            removeCallbacks(commit);
++            long now = e.getEventTime();
++            if (target < 0) {
++                target = PlayerActivity.player.getCurrentPosition();
++                lastStep = 0;
++            }
++            if (e.getRepeatCount() == 0 || now - lastStep >= 200) {
++                long held = now - e.getDownTime();
++                long step = held < 2000 ? 10_000 : held < 5000 ? 30_000 : 60_000;
++                long t = target + (fwd ? step : -step);
++                long max = PlayerActivity.player.getDuration();
++                if (t < 0) t = 0;
++                if (max != C.TIME_UNSET && t > max - 1000) t = Math.max(0, max - 1000);
++                target = t;
++                lastStep = now;
++            }
++            lastInput = System.currentTimeMillis();
++            update();
++            return true;
++        }
++
++        @Override
++        public boolean onKeyUp(int k, KeyEvent e) {
++            if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_LEFT
++                    || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || k == KeyEvent.KEYCODE_MEDIA_REWIND) {
++                removeCallbacks(commit);
++                postDelayed(commit, 700);  // more taps within 0.7 s add up before seeking
++                return true;
++            }
++            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
++                if (target >= 0) {
++                    removeCallbacks(commit);
++                    commit.run();
++                } else {
++                    togglePlay();
++                }
++                return true;
++            }
++            return super.onKeyUp(k, e);
++        }
++
++        @Override
++        protected void onDraw(Canvas c) {
++            Player p = PlayerActivity.player;
++            float w = getWidth(), h = getHeight(), cy = h / 2f;
++            float bar = dp(4);
++            long dur = p == null ? 0 : p.getDuration();
++            if (dur <= 0 || dur == C.TIME_UNSET) dur = 1;
++            long pos = target >= 0 ? target : (p == null ? 0 : p.getCurrentPosition());
++            long buf = p == null ? 0 : p.getBufferedPosition();
++            float rad = dp(isFocused() ? 9 : 6);
++            float x0 = rad, x1 = w - rad;
++            float px = x0 + (x1 - x0) * Math.min(1f, pos / (float) dur);
++            float bx = x0 + (x1 - x0) * Math.min(1f, buf / (float) dur);
++            paint.setColor(TRACK);
++            r.set(x0, cy - bar / 2, x1, cy + bar / 2);
++            c.drawRoundRect(r, bar, bar, paint);
++            if (target < 0) {
++                paint.setColor(0xFF4A4580);
++                r.set(x0, cy - bar / 2, Math.max(x0, bx), cy + bar / 2);
++                c.drawRoundRect(r, bar, bar, paint);
++            }
++            paint.setColor(ACCENT);
++            r.set(x0, cy - bar / 2, px, cy + bar / 2);
++            c.drawRoundRect(r, bar, bar, paint);
++            if (isFocused()) {
++                paint.setColor(0x557B5BF5);
++                c.drawCircle(px, cy, rad + dp(4), paint);
++            }
++            paint.setColor(isFocused() ? Color.WHITE : ACCENT);
++            c.drawCircle(px, cy, rad, paint);
++            if (target >= 0 && p != null) {
++                long diff = target - p.getCurrentPosition();
++                String s = (diff >= 0 ? "+" : "−") + fmt(Math.abs(diff)).replaceFirst("^00:", "");
++                paint.setColor(Color.WHITE);
++                paint.setTextSize(dp(11));
++                float tw = paint.measureText(s);
++                c.drawText(s, Math.max(0, Math.min(w - tw, px - tw / 2)), cy - rad - dp(4), paint);
++            }
++        }
++
++        @Override
++        protected void onFocusChanged(boolean f, int dir, android.graphics.Rect prev) {
++            super.onFocusChanged(f, dir, prev);
++            invalidate();
++        }
++    }
++
++    // ------------------------------------------------------------------ audio panel
++
++    private static void openAudio() {
++        if (PlayerActivity.player == null) return;
++        setBarFocusable(false);
++        LinearLayout card = new LinearLayout(activity);
++        card.setOrientation(LinearLayout.VERTICAL);
++        card.setBackground(SubsPanel.round(PANEL_BG, dp(16)));
++        card.setPadding(dp(14), dp(14), dp(14), dp(14));
++        card.addView(SubsPanel.header(activity, "Jazyk zvuku"));
++        View focus = null;
++        for (Tracks.Group g : PlayerActivity.player.getCurrentTracks().getGroups()) {
++            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
++            for (int i = 0; i < g.length; i++) {
++                Format f = g.getTrackFormat(i);
++                boolean sel = g.isTrackSelected(i);
++                boolean ok = g.isTrackSupported(i);
++                String sub = audioInfo(f) + (ok ? "" : " · nepodporováno");
++                TextView v = SubsPanel.item(activity, Subs.langName(f.language), sub, sel);
++                final int idx = i;
++                v.setOnClickListener(x -> {
++                    PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
++                            .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), idx)).build());
++                    closeAudio();
++                });
++                card.addView(v);
++                if (sel) focus = v;
++            }
++        }
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
++        lp.setMargins(0, dp(56), dp(20), 0);
++        root.addView(card, lp);
++        audioPanel = card;
++        View f = focus != null ? focus : (card.getChildCount() > 1 ? card.getChildAt(1) : null);
++        if (f != null) card.post(f::requestFocus);
++    }
++
++    private static void closeAudio() {
++        if (audioPanel == null) return;
++        root.removeView(audioPanel);
++        audioPanel = null;
++        setBarFocusable(true);
++        if (visible) audioBtn.requestFocus();
++        lastInput = System.currentTimeMillis();
++    }
++
++    static String audioInfo(Format f) {
++        String m = f.sampleMimeType == null ? "" : f.sampleMimeType;
++        String codec;
++        if (m.contains("true-hd")) codec = "TrueHD";
++        else if (m.contains("eac3-joc")) codec = "Atmos";
++        else if (m.contains("eac3")) codec = "DD+";
++        else if (m.contains("ac3")) codec = "DD";
++        else if (m.contains("dts.hd") || m.contains("dts-hd")) codec = "DTS-HD";
++        else if (m.contains("dts")) codec = "DTS";
++        else if (m.contains("mp4a") || m.contains("aac")) codec = "AAC";
++        else if (m.contains("opus")) codec = "Opus";
++        else if (m.contains("flac")) codec = "FLAC";
++        else codec = m.replaceAll(".*/", "").toUpperCase(Locale.ROOT);
++        String ch = f.channelCount == 8 ? "7.1" : f.channelCount == 6 ? "5.1" : f.channelCount == 2 ? "2.0"
++                : f.channelCount > 0 ? f.channelCount + " kan." : "";
++        String s = codec + (ch.isEmpty() ? "" : " " + ch);
++        if (f.label != null && !f.label.isEmpty()) s += " · " + f.label;
++        return s;
++    }
++
++    static int dp(int v) {
++        return Math.round(v * activity.getResources().getDisplayMetrics().density);
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..195df5a
+index 0000000..d32f845
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,570 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -691,7 +1267,16 @@ index 0000000..195df5a
 +        v.setApplyEmbeddedStyles(true);
 +        v.setApplyEmbeddedFontSizes(false);
 +        v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * p.getInt("size", 100) / 100f);
-+        v.setBottomPaddingFraction(p.getInt("pos", 5) / 100f);
++        float pos = p.getInt("pos", 5) / 100f;
++        // while the controls are shown, lift the subtitles above the bar so they stay readable
++        v.setBottomPaddingFraction(lifted ? Math.max(pos, 0.2f) : pos);
++    }
++
++    private static boolean lifted;
++
++    static void liftForControls(PlayerActivity a, boolean lift) {
++        lifted = lift;
++        applyStyle(a);
 +    }
 +
 +    // ------------------------------------------------------------------ parsing
@@ -795,12 +1380,13 @@ index 0000000..195df5a
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..b36abf6
+index 0000000..584da0e
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,448 @@
+@@ -0,0 +1,420 @@
 +package com.brouken.player;
 +
++import android.content.Context;
 +import android.content.SharedPreferences;
 +import android.graphics.Color;
 +import android.graphics.Typeface;
@@ -812,13 +1398,13 @@ index 0000000..b36abf6
 +import android.text.style.RelativeSizeSpan;
 +import android.util.TypedValue;
 +import android.view.Gravity;
-+import android.view.KeyEvent;
 +import android.view.View;
 +import android.view.ViewGroup;
 +import android.widget.FrameLayout;
 +import android.widget.LinearLayout;
 +import android.widget.ScrollView;
 +import android.widget.TextView;
++import android.widget.Toast;
 +
 +import androidx.media3.common.Format;
 +import androidx.media3.common.Tracks;
@@ -829,142 +1415,88 @@ index 0000000..b36abf6
 +import java.util.Locale;
 +import java.util.Map;
 +
-+/** Stremio-like subtitle panel (languages | variants | settings) driven by the TV remote, plus the sync suggestion bubble. */
++/** Stremio-like subtitle panel (languages | variants | settings) and the sync suggestion bubble. */
 +final class SubsPanel {
 +
-+    private static final int BG = 0xF0141428;
-+    private static final int ITEM_FOCUS = 0x33FFFFFF;
-+    private static final int ITEM_SELECTED = 0x1AFFFFFF;
 +    private static final int GREEN = 0xFF22C55E;
-+    private static final int DIM = 0xFFA0A0B8;
 +
-+    private static View panel;
-+    private static View bubble;
++    private static View panel, bubble;
++    private static FrameLayout host;
++    private static PlayerActivity act;
 +    private static String selectedLang;
-+    private static LinearLayout variantCol, langCol;
-+    private static TextView statusView, applyView;
++    private static LinearLayout langCol, variantCol;
++    private static TextView statusView, applyView, delayValue, fpsValue;
 +    private static final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-+
-+    private static Object backCallback;
-+    private static PlayerActivity backActivity;
-+
-+    /** Android 13+ with predictive back sends BACK to the activity's dispatcher, not to dispatchKeyEvent. */
-+    static void registerBack(PlayerActivity a) {
-+        if (android.os.Build.VERSION.SDK_INT < 33 || backCallback != null) return;
-+        android.window.OnBackInvokedCallback cb = () -> {
-+            if (panel != null) {
-+                hide();
-+            } else if (bubble != null) {
-+                Subs.dismissSuggestion();
-+                hideBubble();
-+            }
-+        };
-+        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb);
-+        backCallback = cb;
-+        backActivity = a;
-+    }
-+
-+    static void unregisterBack() {
-+        if (panel != null || bubble != null) return;
-+        if (android.os.Build.VERSION.SDK_INT < 33 || backCallback == null || backActivity == null) return;
-+        backActivity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) backCallback);
-+        backCallback = null;
-+        backActivity = null;
-+    }
 +
 +    static boolean isOpen() {
 +        return panel != null;
 +    }
 +
-+    // ------------------------------------------------------------------ keys
-+
-+    /** @return true if the key was used by the panel/bubble. Call first in dispatchKeyEvent. */
-+    static boolean dispatch(PlayerActivity a, KeyEvent e) {
-+        int k = e.getKeyCode();
-+        if (panel != null) {
-+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_CAPTIONS) {
-+                if (e.getAction() == KeyEvent.ACTION_UP) hide();
-+                return true;
-+            }
-+            return false; // let the focused view handle it
-+        }
-+        if (bubble != null) {
-+            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-+                if (e.getAction() == KeyEvent.ACTION_UP) {
-+                    Subs.applySuggestion();
-+                    hideBubble();
-+                    android.widget.Toast.makeText(a, "Titulky upraveny", android.widget.Toast.LENGTH_SHORT).show();
-+                }
-+                return true;
-+            }
-+            if (k == KeyEvent.KEYCODE_BACK) {
-+                if (e.getAction() == KeyEvent.ACTION_UP) {
-+                    Subs.dismissSuggestion();
-+                    hideBubble();
-+                }
-+                return true;
-+            }
-+        }
-+        return false;
++    static boolean bubbleShown() {
++        return bubble != null;
 +    }
 +
 +    // ------------------------------------------------------------------ panel
 +
-+    static void show(PlayerActivity a) {
++    static void show(PlayerActivity a, FrameLayout parent) {
 +        if (panel != null) return;
++        act = a;
++        host = parent;
 +        hideBubble();
-+        if (a.playerView != null) a.playerView.hideController();
-+        FrameLayout root = a.findViewById(android.R.id.content);
-+
 +        LinearLayout card = new LinearLayout(a);
 +        card.setOrientation(LinearLayout.HORIZONTAL);
-+        card.setBackground(round(BG, dp(a, 14)));
-+        int pad = dp(a, 12);
-+        card.setPadding(pad, pad, pad, pad);
++        card.setBackground(round(StremioUi.PANEL_BG, dp(16)));
++        card.setPadding(dp(14), dp(14), dp(14), dp(14));
 +
 +        langCol = column(a, card, "Jazyk titulků", 1f);
-+        variantCol = column(a, card, "Varianta", 1f);
-+        LinearLayout settings = column(a, card, "Nastavení", 1.3f);
++        variantCol = column(a, card, "Varianta", 1.1f);
++        LinearLayout settings = column(a, card, "Nastavení titulků", 1.25f);
 +        buildSettings(a, settings);
 +
-+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(a, 560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-+        int m = dp(a, 16);
-+        lp.setMargins(m, m, m, 0);
-+        root.addView(card, lp);
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(600), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
++        lp.setMargins(0, dp(52), dp(20), 0);
++        parent.addView(card, lp);
 +        panel = card;
-+        registerBack(a);
 +
 +        selectedLang = currentLangKey();
 +        buildLanguages(a);
 +        buildVariants(a, false);
-+        View focus = langCol.findViewWithTag("sel");
-+        if (focus == null && langCol.getChildCount() > 1) focus = langCol.getChildAt(1);
-+        if (focus != null) focus.requestFocus();
++        View f = langCol.findViewWithTag("sel");
++        if (f == null && langCol.getChildCount() > 1) f = langCol.getChildAt(1);
++        final View focus = f;
++        if (focus != null) {
++            focus.requestFocus();
++            card.post(focus::requestFocus);
++        }
++        refreshLoop();
 +    }
 +
 +    static void hide() {
 +        if (panel == null) return;
 +        ((ViewGroup) panel.getParent()).removeView(panel);
 +        panel = null;
-+        statusView = null;
-+        applyView = null;
-+        unregisterBack();
++        statusView = applyView = delayValue = fpsValue = null;
++        StremioUi.panelClosed();
 +    }
 +
-+    private static LinearLayout column(PlayerActivity a, LinearLayout parent, String title, float weight) {
++    private static LinearLayout column(Context a, LinearLayout parent, String title, float weight) {
 +        LinearLayout col = new LinearLayout(a);
 +        col.setOrientation(LinearLayout.VERTICAL);
++        col.addView(header(a, title));
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
++        lp.setMargins(dp(4), 0, dp(4), 0);
++        parent.addView(col, lp);
++        return col;
++    }
++
++    static TextView header(Context a, String title) {
 +        TextView h = new TextView(a);
 +        h.setText(title);
 +        h.setTextColor(Color.WHITE);
 +        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-+        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-+        h.setPadding(dp(a, 8), 0, 0, dp(a, 6));
-+        col.addView(h);
-+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
-+        lp.setMargins(dp(a, 4), 0, dp(a, 4), 0);
-+        parent.addView(col, lp);
-+        return col;
++        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
++        h.setPadding(dp(10), 0, 0, dp(8));
++        return h;
 +    }
 +
 +    private static String currentLangKey() {
@@ -987,8 +1519,7 @@ index 0000000..b36abf6
 +        }
 +        for (Map.Entry<String, String> e : langs.entrySet()) {
 +            final String key = e.getKey();
-+            boolean sel = key.equals(selectedLang);
-+            TextView v = item(a, e.getValue(), null, sel);
++            TextView v = item(a, e.getValue(), null, key.equals(selectedLang));
 +            v.setOnClickListener(x -> {
 +                selectedLang = key;
 +                if (key.equals("off")) Subs.showNothing();
@@ -1001,7 +1532,7 @@ index 0000000..b36abf6
 +        }
 +    }
 +
-+    /** @param activateFirst switch to the first variant of the language (after picking a language). */
++    /** @param activateFirst switch to the first variant (after picking a language). */
 +    private static void buildVariants(PlayerActivity a, boolean activateFirst) {
 +        while (variantCol.getChildCount() > 1) variantCol.removeViewAt(1);
 +        if ("off".equals(selectedLang)) return;
@@ -1010,12 +1541,13 @@ index 0000000..b36abf6
 +            Subs.Track t = Subs.tracks.get(i);
 +            if (!Subs.langKey(t.lang).equals(selectedLang)) continue;
 +            final int idx = i;
-+            boolean sel = !Subs.off && Subs.current == i;
-+            TextView v = item(a, Subs.langName(t.lang), t.addon + " " + t.number, sel);
++            TextView v = item(a, Subs.langName(t.lang), t.addon + " " + t.number, !Subs.off && Subs.current == i);
 +            Runnable act = () -> {
 +                Subs.showOurs(idx);
 +                buildVariants(a, false);
-+                refreshSettings();
++                refresh();
++                View f = variantCol.findViewWithTag("sel");
++                if (f != null) f.requestFocus();
 +            };
 +            v.setOnClickListener(x -> act.run());
 +            variantCol.addView(v);
@@ -1024,12 +1556,13 @@ index 0000000..b36abf6
 +        for (Tracks.Group g : Subs.embeddedTextGroups()) {
 +            Format f = g.getTrackFormat(0);
 +            if (!Subs.langKey(f.language).equals(selectedLang)) continue;
-+            boolean sel = !Subs.off && Subs.current < 0 && g.isSelected();
 +            String sub = "Vestavěné" + (f.label != null ? " · " + f.label : "");
-+            TextView v = item(a, Subs.langName(f.language), sub, sel);
++            TextView v = item(a, Subs.langName(f.language), sub, !Subs.off && Subs.current < 0 && g.isSelected());
 +            Runnable act = () -> {
 +                Subs.showEmbedded(g, 0);
 +                buildVariants(a, false);
++                View fv = variantCol.findViewWithTag("sel");
++                if (fv != null) fv.requestFocus();
 +            };
 +            v.setOnClickListener(x -> act.run());
 +            variantCol.addView(v);
@@ -1038,66 +1571,60 @@ index 0000000..b36abf6
 +        if (activateFirst && !actions.isEmpty()) actions.get(0).run();
 +    }
 +
-+    private static TextView valueView;
-+    private static TextView fpsView, sizeView, posView;
-+
 +    private static void buildSettings(PlayerActivity a, LinearLayout col) {
 +        SharedPreferences p = Subs.prefs(a);
 +        float fps = 0;
 +        if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null)
 +            fps = PlayerActivity.player.getVideoFormat().frameRate;
-+        valueView = stepper(a, col, "Zpoždění (dlouhý stisk = 1 s)", () -> delayText(),
++        delayValue = stepper(a, col, "Zpoždění (podržet OK = 1 s)", SubsPanel::delayText,
 +                big -> { Subs.delayMs -= big ? 1000 : 100; Subs.refresh(); },
 +                big -> { Subs.delayMs += big ? 1000 : 100; Subs.refresh(); });
-+        fpsView = stepper(a, col, "Snímkování titulků" + (fps > 0 ? String.format(Locale.ROOT, " (video %.3f fps)", fps).replace('.', ',') : ""),
++        fpsValue = stepper(a, col, "Snímkování" + (fps > 0 ? String.format(Locale.ROOT, " (video %.3f)", fps).replace('.', ',') : ""),
 +                () -> Subs.FACTOR_LABELS[Subs.factorIndex],
 +                big -> { Subs.factorIndex = (Subs.factorIndex + Subs.FACTORS.length - 1) % Subs.FACTORS.length; Subs.refresh(); },
 +                big -> { Subs.factorIndex = (Subs.factorIndex + 1) % Subs.FACTORS.length; Subs.refresh(); });
-+        sizeView = stepper(a, col, "Velikost", () -> p.getInt("size", 100) + " %",
++        stepper(a, col, "Velikost", () -> p.getInt("size", 100) + " %",
 +                big -> { p.edit().putInt("size", Math.max(50, p.getInt("size", 100) - 10)).apply(); Subs.applyStyle(a); },
 +                big -> { p.edit().putInt("size", Math.min(250, p.getInt("size", 100) + 10)).apply(); Subs.applyStyle(a); });
-+        posView = stepper(a, col, "Výška", () -> p.getInt("pos", 5) + " %",
++        stepper(a, col, "Výška", () -> p.getInt("pos", 5) + " %",
 +                big -> { p.edit().putInt("pos", Math.max(0, p.getInt("pos", 5) - 1)).apply(); Subs.applyStyle(a); },
 +                big -> { p.edit().putInt("pos", Math.min(40, p.getInt("pos", 5) + 1)).apply(); Subs.applyStyle(a); });
 +
 +        statusView = new TextView(a);
-+        statusView.setTextColor(DIM);
-+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+        statusView.setPadding(dp(a, 8), dp(a, 6), dp(a, 8), dp(a, 2));
++        statusView.setTextColor(StremioUi.DIM);
++        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
++        statusView.setPadding(dp(10), dp(6), dp(6), dp(4));
 +        col.addView(statusView);
 +        applyView = item(a, "Použít návrh", null, false);
-+        applyView.setOnClickListener(x -> {
-+            Subs.applySuggestion();
-+            refreshSettings();
-+        });
++        applyView.setOnClickListener(x -> acceptSuggestion(a));
 +        col.addView(applyView);
-+        refreshSettings();
-+        refreshStatusLoop();
++        refresh();
 +    }
 +
 +    private static String delayText() {
 +        return String.format(Locale.ROOT, "%+.1f s", Subs.delayMs / 1000.0).replace('.', ',');
 +    }
 +
-+    private static void refreshSettings() {
-+        if (valueView != null) valueView.setText(delayText());
-+        if (fpsView != null) fpsView.setText(Subs.FACTOR_LABELS[Subs.factorIndex]);
++    private static void refresh() {
++        if (delayValue != null) delayValue.setText(delayText());
++        if (fpsValue != null) fpsValue.setText(Subs.FACTOR_LABELS[Subs.factorIndex]);
 +        if (statusView == null) return;
 +        String s;
 +        if (Subs.current < 0) s = "Automatické srovnání funguje pro stažené titulky.";
 +        else if (Subs.embeddedTextGroups().isEmpty()) s = "Film nemá vestavěné titulky, podle kterých by šlo časování změřit.";
-+        else if (Subs.status.isEmpty()) s = "Měřím časování podle vestavěných titulků… (" + Subs.ref.size() + " vět)";
++        else if (Subs.status.isEmpty()) s = "Měřím časování… (" + Subs.ref.size() + " vět)";
 +        else s = Subs.status;
-+        s += "\nVzor: " + Subs.refInfo();
 +        statusView.setText(s);
-+        applyView.setVisibility(Subs.sugFactor >= 0 && Subs.current >= 0 ? View.VISIBLE : View.GONE);
++        boolean sug = Subs.sugFactor >= 0 && Subs.current >= 0;
++        if (!sug && applyView.hasFocus()) delayValue.requestFocus();
++        applyView.setVisibility(sug ? View.VISIBLE : View.GONE);
 +    }
 +
-+    private static void refreshStatusLoop() {
++    private static void refreshLoop() {
 +        handler.postDelayed(() -> {
 +            if (panel == null) return;
-+            refreshSettings();
-+            refreshStatusLoop();
++            refresh();
++            refreshLoop();
 +        }, 1000);
 +    }
 +
@@ -1105,87 +1632,120 @@ index 0000000..b36abf6
 +        void run(boolean big);
 +    }
 +
++    /** "Title" then a pill: (−) value (+). OK steps, holding OK steps 10×. */
 +    private static TextView stepper(PlayerActivity a, LinearLayout col, String title, java.util.function.Supplier<String> value, Step minus, Step plus) {
 +        TextView h = new TextView(a);
 +        h.setText(title);
-+        h.setTextColor(DIM);
++        h.setTextColor(StremioUi.DIM);
 +        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+        h.setPadding(dp(a, 8), dp(a, 3), 0, dp(a, 2));
++        h.setPadding(dp(10), dp(4), 0, dp(3));
 +        col.addView(h);
 +
 +        LinearLayout row = new LinearLayout(a);
-+        row.setOrientation(LinearLayout.HORIZONTAL);
 +        row.setGravity(Gravity.CENTER_VERTICAL);
-+        row.setBackground(round(ITEM_SELECTED, dp(a, 30)));
++        row.setBackground(round(StremioUi.ITEM_SELECTED, dp(20)));
 +        TextView val = new TextView(a);
 +        val.setText(value.get());
 +        val.setTextColor(Color.WHITE);
 +        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 +        val.setGravity(Gravity.CENTER);
 +        TextView m = circle(a, "−");
-+        TextView p = circle(a, "+");
++        TextView pl = circle(a, "+");
 +        m.setOnClickListener(x -> { minus.run(false); val.setText(value.get()); });
-+        p.setOnClickListener(x -> { plus.run(false); val.setText(value.get()); });
++        pl.setOnClickListener(x -> { plus.run(false); val.setText(value.get()); });
 +        m.setOnLongClickListener(x -> { minus.run(true); val.setText(value.get()); return true; });
-+        p.setOnLongClickListener(x -> { plus.run(true); val.setText(value.get()); return true; });
-+        int s = dp(a, 28);
++        pl.setOnLongClickListener(x -> { plus.run(true); val.setText(value.get()); return true; });
++        int s = dp(34);
 +        row.addView(m, new LinearLayout.LayoutParams(s, s));
 +        row.addView(val, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-+        row.addView(p, new LinearLayout.LayoutParams(s, s));
++        row.addView(pl, new LinearLayout.LayoutParams(s, s));
 +        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        lp.setMargins(0, 0, 0, dp(a, 4));
++        lp.setMargins(0, 0, 0, dp(4));
 +        col.addView(row, lp);
 +        return val;
 +    }
 +
-+    private static TextView circle(PlayerActivity a, String t) {
++    private static TextView circle(Context a, String t) {
 +        TextView v = new TextView(a);
 +        v.setText(t);
 +        v.setTextColor(Color.WHITE);
-+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
 +        v.setGravity(Gravity.CENTER);
 +        v.setFocusable(true);
 +        v.setClickable(true);
 +        StateListDrawable d = new StateListDrawable();
-+        d.addState(new int[]{android.R.attr.state_focused}, oval(0xFFFFFFFF));
-+        d.addState(new int[]{}, oval(0x22FFFFFF));
++        d.addState(new int[]{android.R.attr.state_focused}, oval(StremioUi.FOCUS_BG));
++        d.addState(new int[]{}, oval(0xFF2E2C4E));
 +        v.setBackground(d);
-+        v.setOnFocusChangeListener((x, f) -> v.setTextColor(f ? 0xFF141428 : Color.WHITE));
++        v.setOnFocusChangeListener((x, f) -> v.setTextColor(f ? StremioUi.FOCUS_TEXT : Color.WHITE));
 +        return v;
 +    }
 +
-+    private static TextView item(PlayerActivity a, String title, String sub, boolean selected) {
++    /** A list row: title, optional grey second line, green dot when selected; light background when focused. */
++    static TextView item(Context a, String title, String sub, boolean selected) {
 +        TextView v = new TextView(a);
-+        String text = title + (sub != null ? "\n" + sub : "") + (selected ? "  ●" : "");
++        String text = title + (sub != null ? "\n" + sub : "");
 +        SpannableString s = new SpannableString(text);
++        ForegroundColorSpan dim = new ForegroundColorSpan(StremioUi.DIM);
 +        if (sub != null) {
 +            int st = title.length() + 1;
-+            s.setSpan(new ForegroundColorSpan(DIM), st, st + sub.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-+            s.setSpan(new RelativeSizeSpan(0.8f), st, st + sub.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++            s.setSpan(dim, st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++            s.setSpan(new RelativeSizeSpan(0.82f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +        }
-+        if (selected) s.setSpan(new ForegroundColorSpan(GREEN), text.length() - 1, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +        v.setText(s);
 +        v.setTextColor(Color.WHITE);
-+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        v.setPadding(dp(a, 10), dp(a, 5), dp(a, 10), dp(a, 5));
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        v.setPadding(dp(10), dp(7), dp(10), dp(7));
 +        v.setFocusable(true);
 +        v.setClickable(true);
++        v.setMaxLines(2);
++        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
++        if (selected) {
++            GradientDrawable dot = oval(GREEN);
++            dot.setSize(dp(7), dp(7));
++            v.setCompoundDrawablesWithIntrinsicBounds(null, null, dot, null);
++            v.setCompoundDrawablePadding(dp(8));
++            v.setTag("sel");
++        }
 +        StateListDrawable d = new StateListDrawable();
-+        d.addState(new int[]{android.R.attr.state_focused}, round(ITEM_FOCUS, dp(a, 9)));
-+        d.addState(new int[]{}, round(selected ? ITEM_SELECTED : Color.TRANSPARENT, dp(a, 9)));
++        d.addState(new int[]{android.R.attr.state_focused}, round(StremioUi.FOCUS_BG, dp(10)));
++        d.addState(new int[]{}, round(selected ? StremioUi.ITEM_SELECTED : Color.TRANSPARENT, dp(10)));
 +        v.setBackground(d);
-+        if (selected) v.setTag("sel");
++        v.setOnFocusChangeListener((x, f) -> {
++            v.setTextColor(f ? StremioUi.FOCUS_TEXT : Color.WHITE);
++            if (sub != null) {
++                SpannableString s2 = new SpannableString(text);
++                int st = title.length() + 1;
++                s2.setSpan(new ForegroundColorSpan(f ? 0xFF55536E : StremioUi.DIM), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++                s2.setSpan(new RelativeSizeSpan(0.82f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++                v.setText(s2);
++            }
++        });
 +        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        lp.setMargins(0, 0, 0, dp(a, 2));
++        lp.setMargins(0, 0, 0, dp(3));
 +        v.setLayoutParams(lp);
 +        return v;
 +    }
 +
-+    // ------------------------------------------------------------------ suggestion bubble
++    // ------------------------------------------------------------------ suggestion
++
++    static void acceptSuggestion(PlayerActivity a) {
++        if (Subs.sugFactor < 0) return;
++        String what = Subs.suggestionText();
++        Subs.applySuggestion();
++        hideBubble();
++        refresh();
++        Toast.makeText(a, "Titulky upraveny: " + what, Toast.LENGTH_LONG).show();
++    }
++
++    static void dismissBubble() {
++        Subs.dismissSuggestion();
++        hideBubble();
++    }
 +
 +    static void showSuggestion(PlayerActivity a) {
 +        if (panel != null) {
-+            refreshSettings();
++            refresh();
 +            return;
 +        }
 +        hideBubble();
@@ -1198,24 +1758,21 @@ index 0000000..b36abf6
 +        SpannableString s = new SpannableString(text);
 +        s.setSpan(new ForegroundColorSpan(GREEN), 0, t1.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +        int st = text.length() - t3.length();
-+        s.setSpan(new ForegroundColorSpan(DIM), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-+        s.setSpan(new RelativeSizeSpan(0.8f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        s.setSpan(new ForegroundColorSpan(StremioUi.DIM), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        s.setSpan(new RelativeSizeSpan(0.85f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +        v.setText(s);
 +        v.setTextColor(Color.WHITE);
 +        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-+        v.setBackground(round(BG, dp(a, 12)));
-+        v.setPadding(dp(a, 14), dp(a, 9), dp(a, 14), dp(a, 9));
++        v.setBackground(round(StremioUi.PANEL_BG, dp(12)));
++        v.setPadding(dp(14), dp(9), dp(14), dp(9));
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-+        lp.setMargins(0, dp(a, 16), dp(a, 16), 0);
++        lp.setMargins(0, dp(16), dp(16), 0);
 +        root.addView(v, lp);
-+        registerBack(a);
 +        bubble = v;
++        StremioUi.registerBack();
 +        final View mine = v;
 +        handler.postDelayed(() -> {
-+            if (bubble == mine) {
-+                Subs.dismissSuggestion();
-+                hideBubble();
-+            }
++            if (bubble == mine) dismissBubble();
 +        }, 15000);
 +    }
 +
@@ -1224,12 +1781,12 @@ index 0000000..b36abf6
 +        ViewGroup p = (ViewGroup) bubble.getParent();
 +        if (p != null) p.removeView(bubble);
 +        bubble = null;
-+        unregisterBack();
++        StremioUi.unregisterBack();
 +    }
 +
-+    // ------------------------------------------------------------------ drawing helpers
++    // ------------------------------------------------------------------ helpers
 +
-+    private static GradientDrawable round(int color, int radius) {
++    static GradientDrawable round(int color, int radius) {
 +        GradientDrawable g = new GradientDrawable();
 +        g.setColor(color);
 +        g.setCornerRadius(radius);
@@ -1243,8 +1800,8 @@ index 0000000..b36abf6
 +        return g;
 +    }
 +
-+    private static int dp(PlayerActivity a, int v) {
-+        return Math.round(v * a.getResources().getDisplayMetrics().density);
++    private static int dp(int v) {
++        return StremioUi.dp(v);
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
@@ -1579,6 +2136,51 @@ index 0000000..e59323e
 +        activity.runOnUiThread(() -> Toast.makeText(activity, text, Toast.LENGTH_LONG).show());
 +    }
 +}
+diff --git a/app/src/main/res/drawable/st_audio.xml b/app/src/main/res/drawable/st_audio.xml
+new file mode 100644
+index 0000000..ca167f1
+--- /dev/null
++++ b/app/src/main/res/drawable/st_audio.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M7,18h2V6H7v12zM11,22h2V2h-2v20zM3,14h2v-4H3v4zM15,18h2V6h-2v12zM19,10v4h2v-4h-2z"/>
++</vector>
+diff --git a/app/src/main/res/drawable/st_back.xml b/app/src/main/res/drawable/st_back.xml
+new file mode 100644
+index 0000000..fb022da
+--- /dev/null
++++ b/app/src/main/res/drawable/st_back.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z"/>
++</vector>
+diff --git a/app/src/main/res/drawable/st_pause.xml b/app/src/main/res/drawable/st_pause.xml
+new file mode 100644
+index 0000000..6ff2d44
+--- /dev/null
++++ b/app/src/main/res/drawable/st_pause.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M6,19h4V5H6v14zM14,5v14h4V5h-4z"/>
++</vector>
+diff --git a/app/src/main/res/drawable/st_play.xml b/app/src/main/res/drawable/st_play.xml
+new file mode 100644
+index 0000000..cbd53b4
+--- /dev/null
++++ b/app/src/main/res/drawable/st_play.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M8,5v14l11,-7z"/>
++</vector>
+diff --git a/app/src/main/res/drawable/st_subs.xml b/app/src/main/res/drawable/st_subs.xml
+new file mode 100644
+index 0000000..b36d38a
+--- /dev/null
++++ b/app/src/main/res/drawable/st_subs.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M20,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2zM20,18H4V6h16v12zM6,10h2v2H6zM6,14h8v2H6zM16,14h2v2h-2zM10,10h8v2h-8z"/>
++</vector>
 diff --git a/app/src/main/res/drawable/stremio_gradient.xml b/app/src/main/res/drawable/stremio_gradient.xml
 new file mode 100644
 index 0000000..8b49458
