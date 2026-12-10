@@ -1915,10 +1915,10 @@ index 0000000..4884699
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..d95590a
+index 0000000..a4e34b7
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,403 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -2180,20 +2180,22 @@ index 0000000..d95590a
 +
 +    /**
 +     * Subtitles prepared on the projector itself (e.g. a Czech translation of Slovak subtitles):
-+     * files/subs/<imdb id>/*.srt, for series files/subs/<id>_<season>_<episode>/. The language is the file name
-+     * prefix ("cs_…", "sk_…"), Czech when missing.
++     * files/subs_<imdb id>_<name>.srt, for series subs_<id>_<season>_<episode>_<name>.srt. The language is the
++     * start of the name ("cs_…", "sk_…"), Czech when missing.
 +     */
 +    private List<Subs.Track> readLocal(String videoId) {
 +        List<Subs.Track> out = new ArrayList<>();
 +        try {
 +            File dir = activity.getExternalFilesDir(null);
 +            if (dir == null) return out;
-+            File[] files = new File(new File(dir, "subs"), videoId.replace(':', '_')).listFiles();
++            // files/subs_<id>_<name>.srt right in the files dir (a folder made from a computer isn't visible to the app)
++            final String prefix = "subs_" + videoId.replace(':', '_') + "_";
++            File[] files = dir.listFiles((d, n) -> n.startsWith(prefix));
 +            if (files == null) return out;
 +            java.util.Arrays.sort(files);
 +            int n = 0;
 +            for (File f : files) {
-+                String fn = f.getName().toLowerCase(Locale.ROOT);
++                String fn = f.getName().substring(prefix.length()).toLowerCase(Locale.ROOT);
 +                if (!(fn.endsWith(".srt") || fn.endsWith(".ass") || fn.endsWith(".ssa") || fn.endsWith(".vtt"))) continue;
 +                if (f.length() > 3_000_000) continue;
 +                byte[] b = new byte[(int) f.length()];

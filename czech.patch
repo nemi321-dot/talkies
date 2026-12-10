@@ -687,7 +687,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..41ec63c 100644
+index a7425a2..7f429fc 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -2032,7 +2032,7 @@ index a7425a2..41ec63c 100644
          }, 800);
      }
  
-@@ -2304,10 +2369,48 @@ public class HomeActivity extends Activity {
+@@ -2304,10 +2369,49 @@ public class HomeActivity extends Activity {
          boolean online = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                  || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
          icons[P_WIFI].setAlpha(online ? 1f : 0.45f);
@@ -2041,12 +2041,11 @@ index a7425a2..41ec63c 100644
 +    }
 +
 +    /**
-+     * Seasonal photo for this week (changes every Thursday) from files/seasonal/: MM_n.jpg for the n-th Thursday of
++     * Seasonal photo for this week (changes every Thursday): files/seasonal_MM_n.jpg for the n-th Thursday of
 +     * the month, easter_1 / easter_2 for the Thursdays around Easter, newyear for the Thursday between Christmas and
 +     * New Year. Null when the folder or the photo is missing.
 +     */
 +    static File seasonalWallpaper(File dir) {
-+        if (!dir.isDirectory()) return null;
 +        java.util.Calendar c = java.util.Calendar.getInstance();
 +        int back = (c.get(java.util.Calendar.DAY_OF_WEEK) - java.util.Calendar.THURSDAY + 7) % 7;
 +        c.add(java.util.Calendar.DAY_OF_MONTH, -back);
@@ -2061,14 +2060,15 @@ index a7425a2..41ec63c 100644
 +        int n = (d - 1) / 7 + 1;
 +        names.add(String.format(java.util.Locale.ROOT, "%02d_%d", m, n));
 +        names.add(String.format(java.util.Locale.ROOT, "%02d_%d", m, (n - 1) % 4 + 1));
++        // files/seasonal_<name>.jpg (a folder made from a computer isn't visible to the app, the files dir is)
 +        for (String name : names) {
-+            File f = new File(dir, name + ".jpg");
++            File f = new File(dir, "seasonal_" + name + ".jpg");
 +            if (f.isFile()) return f;
 +        }
++        android.util.Log.d("Talkies", "no seasonal photo for " + names);
 +        return null;
-     }
- 
--    /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop. */
++    }
++
 +    /** Easter Sunday (Gregorian, anonymous algorithm) at the same time of day as now. */
 +    private static java.util.Calendar easterSunday(int y) {
 +        int a = y % 19, b = y / 100, cc = y % 100, d = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3;
@@ -2077,21 +2077,22 @@ index a7425a2..41ec63c 100644
 +        java.util.Calendar c = java.util.Calendar.getInstance();
 +        c.set(y, month - 1, day);
 +        return c;
-+    }
-+
+     }
+ 
+-    /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop. */
 +    /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop, else this week's seasonal photo. */
      private void loadWallpaper() {
          File dir = getExternalFilesDir(null);
          File f = null;
-@@ -2316,6 +2419,7 @@ public class HomeActivity extends Activity {
+@@ -2316,6 +2420,7 @@ public class HomeActivity extends Activity {
                  File c = new File(dir, name);
                  if (c.isFile()) { f = c; break; }
              }
-+            if (f == null) f = seasonalWallpaper(new File(dir, "seasonal"));
++            if (f == null) f = seasonalWallpaper(dir);
          }
          long stamp = f == null ? 0 : f.lastModified() ^ f.length();
          if (stamp == wallpaperStamp) return;
-@@ -2326,15 +2430,19 @@ public class HomeActivity extends Activity {
+@@ -2326,15 +2431,19 @@ public class HomeActivity extends Activity {
              updateAmbient();
              return;
          }
@@ -2120,7 +2121,7 @@ index a7425a2..41ec63c 100644
      }
  
      // ---------------------------------------------------------------- lifecycle
-@@ -2372,23 +2480,16 @@ public class HomeActivity extends Activity {
+@@ -2372,23 +2481,16 @@ public class HomeActivity extends Activity {
          weatherLine = weather.cached();
          updateInfo();
          refreshOnline();
@@ -2150,7 +2151,7 @@ index a7425a2..41ec63c 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,8 +2516,8 @@ public class HomeActivity extends Activity {
+@@ -2415,8 +2517,8 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
@@ -2160,7 +2161,7 @@ index a7425a2..41ec63c 100644
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
      }
-@@ -2426,10 +2527,12 @@ public class HomeActivity extends Activity {
+@@ -2426,10 +2528,12 @@ public class HomeActivity extends Activity {
          super.onPause();
          SleepService.learn(null);
          inFront = false;
@@ -2174,7 +2175,7 @@ index a7425a2..41ec63c 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +2541,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +2542,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -2189,7 +2190,7 @@ index a7425a2..41ec63c 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2555,50 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2556,50 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
