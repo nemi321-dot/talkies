@@ -12,10 +12,35 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..2308429 100644
+index 97673c7..d6a6b0c 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
-@@ -308,6 +308,12 @@ public class PlayerActivity extends Activity {
+@@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
+     List<MediaItem.SubtitleConfiguration> apiSubs = new ArrayList<>();
+     boolean intentReturnResult;
+     boolean playbackFinished;
++    long lastKnownPos = -1, lastKnownDur = -1;
++    long bufStart, bufRx0;
+ 
+     DisplayManager displayManager;
+     DisplayManager.DisplayListener displayListener;
+@@ -223,6 +225,15 @@ public class PlayerActivity extends Activity {
+         Utils.setOrientation(this, mPrefs.orientation);
+ 
+         super.onCreate(savedInstanceState);
++        if (Build.VERSION.SDK_INT >= 33) {
++            // With enableOnBackInvokedCallback the system would only move this (root, singleTask) activity
++            // to the back without finishing it: Stremio then never gets the position. Always finish here.
++            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
++                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
++                        android.util.Log.d("Titulky", "exit: back");
++                        finish();
++                    });
++        }
+         if (Build.VERSION.SDK_INT == 28 && Build.MANUFACTURER.equalsIgnoreCase("xiaomi") &&
+                 (Build.DEVICE.equalsIgnoreCase("oneday") || Build.DEVICE.equalsIgnoreCase("once"))) {
+             setContentView(R.layout.activity_player_textureview);
+@@ -308,12 +319,20 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
@@ -28,7 +53,15 @@ index 97673c7..2308429 100644
                  if (bundle != null) {
                      intentReturnResult = bundle.getBoolean(API_RETURN_RESULT);
  
-@@ -329,6 +335,9 @@ public class PlayerActivity extends Activity {
+                     if (bundle.containsKey(API_POSITION)) {
+                         mPrefs.updatePosition((long) bundle.getInt(API_POSITION));
+                     }
++                    android.util.Log.d("Titulky", "start: api=" + apiAccess + " return=" + intentReturnResult
++                            + " position=" + (bundle.containsKey(API_POSITION) ? bundle.getInt(API_POSITION) : -1));
+                 }
+             }
+             focusPlay = true;
+@@ -329,6 +348,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -38,7 +71,7 @@ index 97673c7..2308429 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +627,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +640,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -51,7 +84,7 @@ index 97673c7..2308429 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +673,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +686,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -60,7 +93,85 @@ index 97673c7..2308429 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -824,9 +837,14 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +778,12 @@ public class PlayerActivity extends Activity {
+     public void onStop() {
+         super.onStop();
+         alive = false;
++        if (intentReturnResult && !isFinishing() && !isChangingConfigurations()
++                && !(Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode())) {
++            // HOME / another app on top: hand the position back to Stremio now instead of lingering in the background
++            android.util.Log.d("Titulky", "exit: stop");
++            finish();
++        }
+         if (Build.VERSION.SDK_INT >= 31) {
+             playerView.removeCallbacks(barsHider);
+         }
+@@ -763,7 +795,8 @@ public class PlayerActivity extends Activity {
+     @Override
+     public void onBackPressed() {
+         restorePlayStateAllowed = false;
+-        super.onBackPressed();
++        android.util.Log.d("Titulky", "exit: back key");
++        finish();
+     }
+ 
+     @Override
+@@ -771,22 +804,17 @@ public class PlayerActivity extends Activity {
+         if (intentReturnResult) {
+             Intent intent = new Intent("com.mxtech.intent.result.VIEW");
+             intent.putExtra(API_END_BY, playbackFinished ? "playback_completion" : "user");
+-            if (!playbackFinished) {
+-                if (player != null) {
+-                    long duration = player.getDuration();
+-                    if (duration != C.TIME_UNSET) {
+-                        intent.putExtra(API_DURATION, (int) player.getDuration());
+-                    }
+-                    if (player.isCurrentMediaItemSeekable()) {
+-                        if (mPrefs.persistentMode) {
+-                            intent.putExtra(API_POSITION, (int) mPrefs.nonPersitentPosition);
+-                        } else {
+-                            intent.putExtra(API_POSITION, (int) player.getCurrentPosition());
+-                        }
+-                    }
+-                }
++            long pos = -1, dur = -1;
++            if (player != null) {
++                if (player.getDuration() != C.TIME_UNSET) dur = player.getDuration();
++                if (player.isCurrentMediaItemSeekable() && player.getPlaybackState() != Player.STATE_IDLE) pos = player.getCurrentPosition();
+             }
++            if (pos <= 0 && lastKnownPos > 0) pos = lastKnownPos;
++            if (dur <= 0 && lastKnownDur > 0) dur = lastKnownDur;
++            if (dur > 0) intent.putExtra(API_DURATION, (int) dur);
++            if (!playbackFinished && pos >= 0) intent.putExtra(API_POSITION, (int) pos);
+             setResult(Activity.RESULT_OK, intent);
++            android.util.Log.d("Titulky", "result: position=" + pos + " duration=" + dur + " finished=" + playbackFinished);
+         }
+ 
+         super.finish();
+@@ -805,7 +833,22 @@ public class PlayerActivity extends Activity {
+                 if (SubtitleUtils.isSubtitle(uri, type)) {
+                     handleSubtitles(uri);
+                 } else {
++                    Bundle b = intent.getExtras();
++                    boolean api = b != null && (b.containsKey(API_POSITION) || b.containsKey(API_RETURN_RESULT));
++                    if (api) {
++                        // a new film from Stremio while we were still alive: take over its API extras too
++                        apiAccess = true;
++                        mPrefs.setPersistent(false);
++                        intentReturnResult = b.getBoolean(API_RETURN_RESULT);
++                        playbackFinished = false;
++                        lastKnownPos = lastKnownDur = -1;
++                        if (b.containsKey(API_TITLE)) apiTitle = b.getString(API_TITLE);
++                    }
+                     mPrefs.updateMedia(this, uri, type);
++                    if (api) {
++                        mPrefs.updatePosition(b.containsKey(API_POSITION) ? (long) b.getInt(API_POSITION) : 0L);
++                        android.util.Log.d("Titulky", "start(new intent): position=" + (b.containsKey(API_POSITION) ? b.getInt(API_POSITION) : -1));
++                    }
+                     searchSubtitles();
+                 }
+                 focusPlay = true;
+@@ -824,9 +867,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -75,7 +186,7 @@ index 97673c7..2308429 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +886,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +916,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -115,14 +226,7 @@ index 97673c7..2308429 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -133,7 +237,14 @@ index 97673c7..2308429 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -149,7 +260,7 @@ index 97673c7..2308429 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +948,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +978,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -158,7 +269,7 @@ index 97673c7..2308429 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +961,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +991,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -172,7 +283,7 @@ index 97673c7..2308429 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +978,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1008,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -183,7 +294,7 @@ index 97673c7..2308429 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1249,33 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1279,33 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -220,7 +331,7 @@ index 97673c7..2308429 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1240,7 +1285,7 @@ public class PlayerActivity extends Activity {
+@@ -1240,7 +1315,7 @@ public class PlayerActivity extends Activity {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
                      DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
                      defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
@@ -229,7 +340,36 @@ index 97673c7..2308429 100644
                  }
              }
          }
-@@ -1813,6 +1858,7 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1462,10 @@ public class PlayerActivity extends Activity {
+                 // Prevent overwriting temporarily inaccessible media position
+                 if (player.isCurrentMediaItemSeekable()) {
+                     mPrefs.updatePosition(player.getCurrentPosition());
++                    if (player.getPlaybackState() != Player.STATE_IDLE) {
++                        lastKnownPos = player.getCurrentPosition();
++                        if (player.getDuration() != C.TIME_UNSET) lastKnownDur = player.getDuration();
++                    }
+                 }
+                 mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
+                         getSelectedTrack(C.TRACK_TYPE_TEXT),
+@@ -1474,6 +1553,17 @@ public class PlayerActivity extends Activity {
+         @SuppressLint("SourceLockedOrientationActivity")
+         @Override
+         public void onPlaybackStateChanged(int state) {
++            if (state == Player.STATE_BUFFERING && bufStart == 0) {
++                bufStart = android.os.SystemClock.elapsedRealtime();
++                bufRx0 = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
++                android.util.Log.d("Titulky", "buffering start: pos=" + player.getCurrentPosition() / 1000 + "s ahead=" + player.getTotalBufferedDuration() / 1000 + "s");
++            } else if (state != Player.STATE_BUFFERING && bufStart != 0) {
++                long ms = Math.max(1, android.os.SystemClock.elapsedRealtime() - bufStart);
++                long rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()) - bufRx0;
++                android.util.Log.d("Titulky", "buffering end: " + ms + " ms, pos=" + player.getCurrentPosition() / 1000 + "s ahead="
++                        + player.getTotalBufferedDuration() / 1000 + "s ~" + String.format(java.util.Locale.ROOT, "%.1f", rx * 8.0 / ms / 1000.0) + " Mbit/s state=" + state);
++                bufStart = 0;
++            }
+             boolean isNearEnd = false;
+             final long duration = player.getDuration();
+             if (duration != C.TIME_UNSET) {
+@@ -1813,6 +1903,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -237,7 +377,7 @@ index 97673c7..2308429 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2016,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2061,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -819,10 +959,10 @@ index 0000000..cdfeed6
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..4051dd6
+index 0000000..e721cc4
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,722 @@
+@@ -0,0 +1,729 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1311,6 +1451,13 @@ index 0000000..4051dd6
 +        if (!differs || bestScore <= nowScore + Math.max(5, r.length / 8)) {
 +            status = "Titulky sedí ✓";
 +            sugFactor = -1;
++            candF = -1;
++            return;
++        }
++        if (restoredSync && !(ratio >= 0.5 && bestScore >= nowScore + Math.max(8, r.length / 4))) {
++            // timing restored from an earlier session: only a clear, much better match may replace it
++            Log.d(TAG, "sync: keeping restored timing (ratio=" + String.format(Locale.ROOT, "%.2f", ratio) + ")");
++            status = "Titulky sedí ✓";
 +            candF = -1;
 +            return;
 +        }
