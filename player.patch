@@ -11,8 +11,95 @@ index 3dae274..69a6cb4 100644
          minSdkVersion 24
          targetSdkVersion 36
          versionCode 221
+diff --git a/app/src/main/java/com/brouken/player/DialogBoost.java b/app/src/main/java/com/brouken/player/DialogBoost.java
+new file mode 100644
+index 0000000..ac5cdbe
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/DialogBoost.java
+@@ -0,0 +1,81 @@
++package com.brouken.player;
++
++import androidx.media3.common.C;
++import androidx.media3.common.audio.AudioProcessor;
++import androidx.media3.common.audio.BaseAudioProcessor;
++
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++
++/**
++ * "Zesílení dialogů" (night mode): makes speech louder and explosions quieter.
++ * 5.1/7.1: centre channel (where the dialogue is) up, the rest down; stereo: middle (dialogue) up, sides down.
++ * Then a gentle compressor so loud scenes don't jump out. Works on the decoded PCM, so it needs no settings
++ * on the soundbar. Off = samples are passed through unchanged.
++ */
++final class DialogBoost extends BaseAudioProcessor {
++
++    static volatile boolean enabled = false;
++
++    private int channels;
++    private float env = 0f;          // level follower for the compressor
++    private float gain = 1f;         // smoothed compressor gain
++
++    @Override
++    protected AudioFormat onConfigure(AudioFormat in) throws UnhandledAudioFormatException {
++        if (in.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET;   // other formats: not active
++        channels = in.channelCount;
++        return in;
++    }
++
++    @Override
++    public void queueInput(ByteBuffer input) {
++        int remaining = input.remaining();
++        if (remaining == 0) return;
++        ByteBuffer out = replaceOutputBuffer(remaining);
++        if (!enabled || channels <= 0) {
++            out.put(input);
++            out.flip();
++            return;
++        }
++        input.order(ByteOrder.nativeOrder());
++        int frames = remaining / (2 * channels);
++        float[] f = new float[channels];
++        for (int n = 0; n < frames; n++) {
++            for (int c = 0; c < channels; c++) f[c] = input.getShort() / 32768f;
++            if (channels >= 6) {
++                // L R C LFE Ls Rs (L R C LFE Ls Rs Lb Rb for 7.1)
++                for (int c = 0; c < channels; c++) f[c] *= c == 2 ? 1.9f : (c == 3 ? 0.5f : 0.6f);
++            } else if (channels == 2) {
++                float mid = (f[0] + f[1]) * 0.5f, side = (f[0] - f[1]) * 0.5f;
++                mid *= 1.35f;
++                side *= 0.7f;
++                f[0] = mid + side;
++                f[1] = mid - side;
++            }
++            // compressor: above about -14 dBFS reduce 3:1, fast attack, slow release
++            float peak = 0f;
++            for (int c = 0; c < channels; c++) peak = Math.max(peak, Math.abs(f[c]));
++            env = peak > env ? env + (peak - env) * 0.01f : env + (peak - env) * 0.0002f;
++            float target = 1f;
++            float th = 0.2f;
++            if (env > th) target = (th + (env - th) / 3f) / env;
++            target *= 1.25f;   // make-up so quiet speech ends up louder than before
++            gain += (target - gain) * 0.002f;
++            for (int c = 0; c < channels; c++) {
++                float v = f[c] * gain;
++                if (v > 0.98f) v = 0.98f;
++                else if (v < -0.98f) v = -0.98f;
++                out.putShort((short) (v * 32767f));
++            }
++        }
++        input.position(input.limit());
++        out.flip();
++    }
++
++    @Override
++    protected void onFlush() {
++        env = 0f;
++        gain = 1f;
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..d6a6b0c 100644
+index 97673c7..a164407 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -226,7 +313,14 @@ index 97673c7..d6a6b0c 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -237,14 +331,7 @@ index 97673c7..d6a6b0c 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -294,13 +381,13 @@ index 97673c7..d6a6b0c 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1279,33 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1279,42 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
 +        // Always English audio and Czech subtitles when the video has them (can be changed manually)
 +        trackSelector.setParameters(trackSelector.buildUponParameters()
-+                .setPreferredAudioLanguages("en", "eng")
++                .setPreferredAudioLanguages(StremioUi.preferredAudio(this))
 +                .setPreferredTextLanguages("cs", "cze", "ces"));
          // https://github.com/google/ExoPlayer/issues/8571
          DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
@@ -315,6 +402,15 @@ index 97673c7..d6a6b0c 100644
 +                                                      android.os.Looper outputLooper, int extensionRendererMode,
 +                                                      java.util.ArrayList<androidx.media3.exoplayer.Renderer> out) {
 +                        out.add(new androidx.media3.exoplayer.text.TextRenderer(Subs.wrap(output), outputLooper));
++                    }
++
++                    @Override
++                    protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
++                                                                                    boolean enableAudioOutputPlaybackParams) {
++                        // our dialogue boost works on 16-bit PCM, so no float output
++                        return new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
++                                .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[]{new DialogBoost()})
++                                .build();
 +                    }
 +                }.setExtensionRendererMode(mPrefs.decoderPriority);
  
@@ -331,7 +427,7 @@ index 97673c7..d6a6b0c 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1240,7 +1315,7 @@ public class PlayerActivity extends Activity {
+@@ -1240,7 +1324,7 @@ public class PlayerActivity extends Activity {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
                      DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
                      defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
@@ -340,7 +436,7 @@ index 97673c7..d6a6b0c 100644
                  }
              }
          }
-@@ -1387,6 +1462,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1471,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -351,7 +447,7 @@ index 97673c7..d6a6b0c 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1474,6 +1553,17 @@ public class PlayerActivity extends Activity {
+@@ -1474,6 +1562,17 @@ public class PlayerActivity extends Activity {
          @SuppressLint("SourceLockedOrientationActivity")
          @Override
          public void onPlaybackStateChanged(int state) {
@@ -369,7 +465,7 @@ index 97673c7..d6a6b0c 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1813,6 +1903,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +1912,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -377,7 +473,7 @@ index 97673c7..d6a6b0c 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2061,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2070,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -387,10 +483,10 @@ index 97673c7..d6a6b0c 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..cdfeed6
+index 0000000..7538a6c
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,566 @@
+@@ -0,0 +1,680 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -443,7 +539,7 @@ index 0000000..cdfeed6
 +    private static PlayerActivity activity;
 +    private static FrameLayout root;
 +    private static View top, bottom;
-+    private static TextView posView, durView, titleView;
++    private static TextView posView, durView, titleView, infoView;
 +    private static SeekView seek;
 +    private static ImageView playBtn, subsBtn, audioBtn;
 +    private static ProgressBar spinner;
@@ -460,6 +556,7 @@ index 0000000..cdfeed6
 +
 +    static void attach(PlayerActivity a) {
 +        activity = a;
++        DialogBoost.enabled = Subs.prefs(a).getBoolean("dialogBoost", false);
 +        FrameLayout content = a.findViewById(android.R.id.content);
 +        if (root != null && root.getParent() != null) ((ViewGroup) root.getParent()).removeView(root);
 +        root = new FrameLayout(a);
@@ -484,7 +581,17 @@ index 0000000..cdfeed6
 +        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
 +        titleView.setPadding(dp(12), 0, 0, 0);
 +        titleView.setSingleLine(true);
-+        t.addView(titleView);
++        // title with a small quality line under it ("4K · HDR10 · DD+ 5.1")
++        LinearLayout tc = new LinearLayout(a);
++        tc.setOrientation(LinearLayout.VERTICAL);
++        tc.addView(titleView);
++        infoView = new TextView(a);
++        infoView.setTextColor(DIM);
++        infoView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
++        infoView.setPadding(dp(12), dp(2), 0, 0);
++        infoView.setSingleLine(true);
++        tc.addView(infoView);
++        t.addView(tc);
 +        top = t;
 +        root.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 +
@@ -754,6 +861,85 @@ index 0000000..cdfeed6
 +        playBtn.setImageResource(p.isPlaying() || (p.getPlayWhenReady() && p.getPlaybackState() == Player.STATE_BUFFERING)
 +                ? R.drawable.st_pause : R.drawable.st_play);
 +        seek.invalidate();
++        infoView.setText(qualityInfo(p));
++    }
++
++    /** "4K · HDR10 · 23,976 fps · 45 Mbit/s · DD+ 5.1 · zesílení dialogů · vypnutí za 42 min" */
++    static String qualityInfo(Player p) {
++        StringBuilder s = new StringBuilder();
++        Format v = PlayerActivity.player != null ? PlayerActivity.player.getVideoFormat() : null;
++        if (v != null) {
++            int h = Math.max(v.height, v.width * 9 / 16);
++            s.append(h >= 2000 ? "4K" : h >= 1400 ? "1440p" : h >= 1000 ? "1080p" : h >= 700 ? "720p" : h + "p");
++            String mime = v.sampleMimeType == null ? "" : v.sampleMimeType;
++            int tr = v.colorInfo == null ? Format.NO_VALUE : v.colorInfo.colorTransfer;
++            if (mime.contains("dolby-vision")) s.append(" · Dolby Vision (hraje jako HDR10)");
++            else if (tr == C.COLOR_TRANSFER_ST2084) s.append(" · HDR10");
++            else if (tr == C.COLOR_TRANSFER_HLG) s.append(" · HLG");
++            else s.append(" · SDR");
++            if (v.frameRate > 0) s.append(" · ").append(String.format(Locale.ROOT, "%.3f", v.frameRate).replaceAll("\\.?0+$", "").replace('.', ',')).append(" fps");
++            int br = v.bitrate != Format.NO_VALUE ? v.bitrate : v.averageBitrate;
++            if (br > 0) s.append(" · ").append(br / 1_000_000).append(" Mbit/s");
++        }
++        Format au = PlayerActivity.player != null ? PlayerActivity.player.getAudioFormat() : null;
++        if (au != null) s.append(" · ").append(audioInfo(au).replaceAll(" · .*", ""));
++        if (DialogBoost.enabled) s.append(" · zesílení dialogů");
++        if (sleepAt > 0) s.append(" · vypnutí za ").append(Math.max(1, (sleepAt - System.currentTimeMillis() + 59_999) / 60_000)).append(" min");
++        return s.toString();
++    }
++
++    // ------------------------------------------------------------------ sleep timer
++
++    static long sleepAt = 0;
++    private static int sleepIndex = 0;
++    private static final int[] SLEEP_MIN = {0, 30, 60, 120};
++    private static boolean sleepWarned;
++
++    private static final Runnable SLEEP = new Runnable() {
++        @Override
++        public void run() {
++            if (sleepAt <= 0 || activity == null) return;
++            long left = sleepAt - System.currentTimeMillis();
++            if (left <= 0) {
++                sleepAt = 0;
++                sleepIndex = 0;
++                if (PlayerActivity.player != null) PlayerActivity.player.pause();
++                android.util.Log.d("Titulky", "exit: sleep timer");
++                activity.finish();   // hands the position back to Stremio
++                return;
++            }
++            if (left <= 60_000 && !sleepWarned) {
++                sleepWarned = true;
++                android.widget.Toast.makeText(activity, "Přehrávání se za minutu vypne (časovač) – změníš ho v panelu Zvuk", android.widget.Toast.LENGTH_LONG).show();
++            }
++            handler.postDelayed(this, 5000);
++        }
++    };
++
++    private static String sleepText() {
++        if (sleepAt <= 0) return "vypnuto";
++        return SLEEP_MIN[sleepIndex] + " min (zbývá " + Math.max(1, (sleepAt - System.currentTimeMillis() + 59_999) / 60_000) + ")";
++    }
++
++    private static void nextSleep() {
++        sleepIndex = (sleepIndex + 1) % SLEEP_MIN.length;
++        handler.removeCallbacks(SLEEP);
++        sleepWarned = false;
++        if (SLEEP_MIN[sleepIndex] == 0) {
++            sleepAt = 0;
++        } else {
++            sleepAt = System.currentTimeMillis() + SLEEP_MIN[sleepIndex] * 60_000L;
++            handler.postDelayed(SLEEP, 5000);
++        }
++    }
++
++    // ------------------------------------------------------------------ audio language memory
++
++    /** Audio languages to prefer: the one picked by hand last time (any film or series), then English. */
++    static String[] preferredAudio(Context c) {
++        String l = Subs.prefs(c).getString("audioLang", null);
++        if (l == null || l.isEmpty() || l.startsWith("en")) return new String[]{"en", "eng"};
++        return new String[]{l, "en", "eng"};
 +    }
 +
 +    static String fmt(long ms) {
@@ -902,6 +1088,7 @@ index 0000000..cdfeed6
 +                TextView v = SubsPanel.item(activity, Subs.langName(f.language), sub, sel);
 +                final int idx = i;
 +                v.setOnClickListener(x -> {
++                    if (f.language != null) Subs.prefs(activity).edit().putString("audioLang", f.language).apply();
 +                    PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
 +                            .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), idx)).build());
 +                    closeAudio();
@@ -915,6 +1102,27 @@ index 0000000..cdfeed6
 +            none.setOnClickListener(x -> closeAudio());
 +            card.addView(none);
 +        }
++        card.addView(SubsPanel.header(activity, "Nastavení"));
++        TextView boost = SubsPanel.item(activity, "Zesílení dialogů", DialogBoost.enabled ? "zapnuto · tišší výbuchy, hlasitější řeč" : "vypnuto", DialogBoost.enabled);
++        boost.setOnClickListener(x -> {
++            reopenFocus = 1;
++            DialogBoost.enabled = !DialogBoost.enabled;
++            Subs.prefs(activity).edit().putBoolean("dialogBoost", DialogBoost.enabled).apply();
++            closeAudio();
++            openAudio();
++        });
++        card.addView(boost);
++        TextView sleep = SubsPanel.item(activity, "Časovač vypnutí", sleepText(), sleepAt > 0);
++        sleep.setOnClickListener(x -> {
++            reopenFocus = 2;
++            nextSleep();
++            closeAudio();
++            openAudio();
++        });
++        card.addView(sleep);
++        if (reopenFocus == 1) focus = boost;
++        else if (reopenFocus == 2) focus = sleep;
++        reopenFocus = 0;
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 +        lp.setMargins(0, dp(56), dp(20), 0);
 +        root.addView(card, lp);
@@ -923,6 +1131,8 @@ index 0000000..cdfeed6
 +        View f = focus != null ? focus : (card.getChildCount() > 1 ? card.getChildAt(1) : null);
 +        if (f != null) card.post(f::requestFocus);
 +    }
++
++    private static int reopenFocus = 0;   // keeps the focus on the setting just changed when the panel is rebuilt
 +
 +    private static void closeAudio() {
 +        if (audioPanel == null) return;
@@ -959,10 +1169,10 @@ index 0000000..cdfeed6
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..e721cc4
+index 0000000..13850c3
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,735 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1571,13 +1781,19 @@ index 0000000..e721cc4
 +    }
 +
 +    /** White text, black outline, no background box; size and height from our prefs. */
++    static final String[] STYLES = {"obrys", "stín", "pozadí", "žluté"};
++
 +    static void applyStyle(PlayerActivity a) {
 +        SubtitleView v = a.playerView == null ? null : a.playerView.getSubtitleView();
 +        if (v == null) return;
 +        SharedPreferences p = prefs(a);
-+        v.setStyle(new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
-+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK,
-+                Typeface.create(Typeface.DEFAULT, a.mPrefs.subtitleStyleBold ? Typeface.BOLD : Typeface.NORMAL)));
++        int st = p.getInt("style", 0);
++        int fg = st == 3 ? 0xFFFFE14D : Color.WHITE;
++        int bg = st == 2 ? 0xA0000000 : Color.TRANSPARENT;
++        int edge = st == 1 ? CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW : st == 2 ? CaptionStyleCompat.EDGE_TYPE_NONE : CaptionStyleCompat.EDGE_TYPE_OUTLINE;
++        boolean bold = p.getInt("font", 0) == 1 || (p.getInt("font", 0) == 0 && a.mPrefs.subtitleStyleBold);
++        v.setStyle(new CaptionStyleCompat(fg, bg, Color.TRANSPARENT, edge, Color.BLACK,
++                Typeface.create(Typeface.DEFAULT, bold ? Typeface.BOLD : Typeface.NORMAL)));
 +        v.setApplyEmbeddedStyles(true);
 +        v.setApplyEmbeddedFontSizes(false);
 +        v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * p.getInt("size", 100) / 100f);
@@ -1694,10 +1910,10 @@ index 0000000..e721cc4
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..6837158
+index 0000000..b1e821a
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,466 @@
+@@ -0,0 +1,470 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1904,6 +2120,10 @@ index 0000000..6837158
 +        stepper(a, col, "Výška", () -> p.getInt("pos", 5) + " %",
 +                big -> { p.edit().putInt("pos", Math.max(0, p.getInt("pos", 5) - 1)).apply(); Subs.applyStyle(a); },
 +                big -> { p.edit().putInt("pos", Math.min(40, p.getInt("pos", 5) + 1)).apply(); Subs.applyStyle(a); });
++        // saved for all films, like size and height
++        stepper(a, col, "Styl", () -> Subs.STYLES[p.getInt("style", 0) % Subs.STYLES.length],
++                big -> { p.edit().putInt("style", (p.getInt("style", 0) + Subs.STYLES.length - 1) % Subs.STYLES.length).apply(); Subs.applyStyle(a); },
++                big -> { p.edit().putInt("style", (p.getInt("style", 0) + 1) % Subs.STYLES.length).apply(); Subs.applyStyle(a); });
 +
 +        statusView = new TextView(a);
 +        statusView.setTextColor(StremioUi.DIM);
