@@ -343,7 +343,7 @@ index 0000000..1fbb2b7
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..4c4d885 100644
+index 97673c7..e52dd2f 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -626,7 +626,7 @@ index 97673c7..4c4d885 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1280,42 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1280,45 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -653,7 +653,10 @@ index 97673c7..4c4d885 100644
 +                    protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
 +                                                                                    boolean enableAudioOutputPlaybackParams) {
 +                        // our dialogue boost works on 16-bit PCM, so no float output
++                        // Decode Dolby/DTS here instead of passing it through to the projector, so the boost can
++                        // work on it (the soundbar is Bluetooth: stereo PCM anyway)
 +                        return new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
++                                .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
 +                                .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[]{new DialogBoost()})
 +                                .build();
 +                    }
@@ -672,7 +675,7 @@ index 97673c7..4c4d885 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1240,7 +1325,7 @@ public class PlayerActivity extends Activity {
+@@ -1240,7 +1328,7 @@ public class PlayerActivity extends Activity {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
                      DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
                      defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
@@ -681,7 +684,7 @@ index 97673c7..4c4d885 100644
                  }
              }
          }
-@@ -1387,6 +1472,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1475,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -692,7 +695,7 @@ index 97673c7..4c4d885 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1474,6 +1563,17 @@ public class PlayerActivity extends Activity {
+@@ -1474,6 +1566,17 @@ public class PlayerActivity extends Activity {
          @SuppressLint("SourceLockedOrientationActivity")
          @Override
          public void onPlaybackStateChanged(int state) {
@@ -710,7 +713,7 @@ index 97673c7..4c4d885 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1576,7 +1676,7 @@ public class PlayerActivity extends Activity {
+@@ -1576,7 +1679,7 @@ public class PlayerActivity extends Activity {
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
                  if (apiAccess) {
@@ -719,7 +722,7 @@ index 97673c7..4c4d885 100644
                  }
              }
          }
-@@ -1813,6 +1913,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +1916,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -727,7 +730,7 @@ index 97673c7..4c4d885 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2071,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2074,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
