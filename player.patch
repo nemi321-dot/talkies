@@ -26,10 +26,10 @@ index 1350868..c58ed77 100644
  
 diff --git a/app/src/main/java/com/brouken/player/DialogBoost.java b/app/src/main/java/com/brouken/player/DialogBoost.java
 new file mode 100644
-index 0000000..fe90a8b
+index 0000000..4a7b5f8
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/DialogBoost.java
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,163 @@
 +package com.brouken.player;
 +
 +import android.util.Log;
@@ -54,6 +54,19 @@ index 0000000..fe90a8b
 +final class DialogBoost extends BaseAudioProcessor {
 +
 +    static volatile boolean enabled = false;
++    /** 0 = off, 1 = jemné, 2 = střední, 3 = silné. */
++    static volatile int level = 0;
++    static final String[] NAMES = {"Vypnuto", "Jemné", "Střední", "Silné"};
++    // per level: presence dB, low cut dB, centre/mid gain, sides, compressor threshold, ratio, make-up
++    private static final double[] PRES = {0, 2.5, 4, 6}, LOW = {0, -2, -4, -6};
++    private static final float[] VOICE = {1, 1.5f, 2.0f, 2.6f}, MID = {1, 1.12f, 1.25f, 1.4f}, SIDE = {1, 0.85f, 0.75f, 0.6f};
++    private static final float[] TH = {1, 0.11f, 0.079f, 0.056f}, RATIO = {1, 1.8f, 2.5f, 3.5f}, MAKEUP = {1, 1.3f, 1.6f, 2.0f};
++    private int configured = -1;
++
++    static void setLevel(int l) {
++        level = Math.max(0, Math.min(3, l));
++        enabled = level > 0;
++    }
 +
 +    private int channels, rate;
 +    // biquads on the voice signal: presence peak and low shelf (state per filter)
@@ -68,8 +81,7 @@ index 0000000..fe90a8b
 +        if (in.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET;
 +        channels = in.channelCount;
 +        rate = in.sampleRate;
-+        presence.peaking(rate, 2500, 0.9, 4.0);
-+        lowCut.lowShelf(rate, 150, -4.0);
++        configured = -1;
 +        atk = (float) (1 - Math.exp(-1.0 / (0.010 * rate)));
 +        rel = (float) (1 - Math.exp(-1.0 / (0.400 * rate)));
 +        gainSmooth = (float) (1 - Math.exp(-1.0 / (0.020 * rate)));
@@ -86,32 +98,37 @@ index 0000000..fe90a8b
 +            out.flip();
 +            return;
 +        }
++        int lv = level;
++        if (lv != configured) {
++            presence.peaking(rate, 2500, 0.9, PRES[lv]);
++            lowCut.lowShelf(rate, 150, LOW[lv]);
++            configured = lv;
++        }
 +        input.order(ByteOrder.nativeOrder());
 +        int n = remaining / (2 * channels);
 +        float[] f = new float[channels];
-+        final float th = 0.079f;          // -22 dBFS
-+        final float makeup = 1.6f;        // about +4 dB
++        final float th = TH[lv], makeup = MAKEUP[lv], ratio = RATIO[lv], voiceGain = VOICE[lv], midGain = MID[lv], sideGain = SIDE[lv];
 +        for (int i = 0; i < n; i++) {
 +            for (int c = 0; c < channels; c++) f[c] = input.getShort() / 32768f;
 +            if (channels >= 6) {
 +                // L R C LFE Ls Rs (+ Lb Rb)
 +                float voice = lowCut.process(presence.process(f[2]));
-+                f[2] = voice * 2.0f;
++                f[2] = voice * voiceGain;
 +                f[0] *= 0.8f;
 +                f[1] *= 0.8f;
 +                f[3] *= 0.6f;
 +                for (int c = 4; c < channels; c++) f[c] *= 0.7f;
 +            } else if (channels == 2) {
 +                float mid = (f[0] + f[1]) * 0.5f, side = (f[0] - f[1]) * 0.5f;
-+                mid = lowCut.process(presence.process(mid)) * 1.25f;
-+                side *= 0.75f;
++                mid = lowCut.process(presence.process(mid)) * midGain;
++                side *= sideGain;
 +                f[0] = mid + side;
 +                f[1] = mid - side;
 +            }
 +            float peak = 0f;
 +            for (int c = 0; c < channels; c++) peak = Math.max(peak, Math.abs(f[c]));
 +            env += (peak - env) * (peak > env ? atk : rel);
-+            float target = env > th ? (float) Math.pow(env / th, 1 / 2.5 - 1) : 1f;
++            float target = env > th ? (float) Math.pow(env / th, 1 / ratio - 1) : 1f;
 +            target *= makeup;
 +            gain += (target - gain) * gainSmooth;
 +            for (int c = 0; c < channels; c++) {
@@ -774,10 +791,10 @@ index 97673c7..a81485b 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..79c3246
+index 0000000..8899e09
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,702 @@
+@@ -0,0 +1,703 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -847,7 +864,7 @@ index 0000000..79c3246
 +
 +    static void attach(PlayerActivity a) {
 +        activity = a;
-+        DialogBoost.enabled = Subs.prefs(a).getBoolean("dialogBoost", false);
++        DialogBoost.setLevel(Subs.prefs(a).getInt("dialogBoostLevel", Subs.prefs(a).getBoolean("dialogBoost", false) ? 2 : 0));
 +        FrameLayout content = a.findViewById(android.R.id.content);
 +        if (root != null && root.getParent() != null) ((ViewGroup) root.getParent()).removeView(root);
 +        root = new FrameLayout(a);
@@ -1176,7 +1193,7 @@ index 0000000..79c3246
 +        }
 +        Format au = PlayerActivity.player != null ? PlayerActivity.player.getAudioFormat() : null;
 +        if (au != null) s.append(" · ").append(audioInfo(au).replaceAll(" · .*", ""));
-+        if (DialogBoost.enabled) s.append(" · zesílení dialogů");
++        if (DialogBoost.enabled) s.append(" · zesílení dialogů: ").append(DialogBoost.NAMES[DialogBoost.level].toLowerCase(Locale.ROOT));
 +        if (sleepAt > 0) s.append(" · vypnutí za ").append(Math.max(1, (sleepAt - System.currentTimeMillis() + 59_999) / 60_000)).append(" min");
 +        return s.toString();
 +    }
@@ -1416,11 +1433,12 @@ index 0000000..79c3246
 +            card.addView(none);
 +        }
 +        card.addView(SubsPanel.header(activity, "Nastavení"));
-+        TextView boost = SubsPanel.item(activity, "Zesílení dialogů", DialogBoost.enabled ? "zapnuto · tišší výbuchy, hlasitější řeč" : "vypnuto", DialogBoost.enabled);
++        TextView boost = SubsPanel.item(activity, "Zesílení dialogů", DialogBoost.NAMES[DialogBoost.level]
++                + (DialogBoost.enabled ? " · OK = další úroveň" : " · OK = zapnout"), DialogBoost.enabled);
 +        boost.setOnClickListener(x -> {
 +            reopenFocus = 1;
-+            DialogBoost.enabled = !DialogBoost.enabled;
-+            Subs.prefs(activity).edit().putBoolean("dialogBoost", DialogBoost.enabled).apply();
++            DialogBoost.setLevel((DialogBoost.level + 1) % DialogBoost.NAMES.length);
++            Subs.prefs(activity).edit().putInt("dialogBoostLevel", DialogBoost.level).apply();
 +            closeAudio();
 +            openAudio();
 +        });
