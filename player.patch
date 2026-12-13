@@ -26,11 +26,13 @@ index 1350868..c58ed77 100644
  
 diff --git a/app/src/main/java/com/brouken/player/DialogBoost.java b/app/src/main/java/com/brouken/player/DialogBoost.java
 new file mode 100644
-index 0000000..ac5cdbe
+index 0000000..fe90a8b
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/DialogBoost.java
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,146 @@
 +package com.brouken.player;
++
++import android.util.Log;
 +
 +import androidx.media3.common.C;
 +import androidx.media3.common.audio.AudioProcessor;
@@ -40,23 +42,37 @@ index 0000000..ac5cdbe
 +import java.nio.ByteOrder;
 +
 +/**
-+ * "Zesílení dialogů" (night mode): makes speech louder and explosions quieter.
-+ * 5.1/7.1: centre channel (where the dialogue is) up, the rest down; stereo: middle (dialogue) up, sides down.
-+ * Then a gentle compressor so loud scenes don't jump out. Works on the decoded PCM, so it needs no settings
-+ * on the soundbar. Off = samples are passed through unchanged.
++ * "Zesílení dialogů" – the usual tricks of TV sets and players, kept gentle so nothing sounds distorted:
++ * 1. where the speech is: 5.1/7.1 → centre channel +6 dB, the rest a little down; stereo → the middle (what both
++ *    speakers share, i.e. voices) up and the sides down;
++ * 2. speech clarity: a soft presence lift around 2.5 kHz (+4 dB) and less low rumble (below ~150 Hz, -4 dB) on
++ *    the voice part;
++ * 3. night mode: a smooth compressor (-22 dBFS, 2.5:1, 10 ms attack, 400 ms release) with make-up gain, so
++ *    quiet speech comes up and explosions don't jump out; a soft limiter stops any clipping.
++ * Off = samples pass through untouched.
 + */
 +final class DialogBoost extends BaseAudioProcessor {
 +
 +    static volatile boolean enabled = false;
 +
-+    private int channels;
-+    private float env = 0f;          // level follower for the compressor
-+    private float gain = 1f;         // smoothed compressor gain
++    private int channels, rate;
++    // biquads on the voice signal: presence peak and low shelf (state per filter)
++    private final Biquad presence = new Biquad(), lowCut = new Biquad();
++    private float env = 0f, gain = 1f;
++    private float atk, rel, gainSmooth;
++    private long frames, loud;
 +
 +    @Override
 +    protected AudioFormat onConfigure(AudioFormat in) throws UnhandledAudioFormatException {
-+        if (in.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET;   // other formats: not active
++        Log.d("Titulky", "dialog boost: input " + in.channelCount + " ch, " + in.sampleRate + " Hz, encoding " + in.encoding);
++        if (in.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET;
 +        channels = in.channelCount;
++        rate = in.sampleRate;
++        presence.peaking(rate, 2500, 0.9, 4.0);
++        lowCut.lowShelf(rate, 150, -4.0);
++        atk = (float) (1 - Math.exp(-1.0 / (0.010 * rate)));
++        rel = (float) (1 - Math.exp(-1.0 / (0.400 * rate)));
++        gainSmooth = (float) (1 - Math.exp(-1.0 / (0.020 * rate)));
 +        return in;
 +    }
 +
@@ -71,35 +87,46 @@ index 0000000..ac5cdbe
 +            return;
 +        }
 +        input.order(ByteOrder.nativeOrder());
-+        int frames = remaining / (2 * channels);
++        int n = remaining / (2 * channels);
 +        float[] f = new float[channels];
-+        for (int n = 0; n < frames; n++) {
++        final float th = 0.079f;          // -22 dBFS
++        final float makeup = 1.6f;        // about +4 dB
++        for (int i = 0; i < n; i++) {
 +            for (int c = 0; c < channels; c++) f[c] = input.getShort() / 32768f;
 +            if (channels >= 6) {
-+                // L R C LFE Ls Rs (L R C LFE Ls Rs Lb Rb for 7.1)
-+                for (int c = 0; c < channels; c++) f[c] *= c == 2 ? 1.9f : (c == 3 ? 0.5f : 0.6f);
++                // L R C LFE Ls Rs (+ Lb Rb)
++                float voice = lowCut.process(presence.process(f[2]));
++                f[2] = voice * 2.0f;
++                f[0] *= 0.8f;
++                f[1] *= 0.8f;
++                f[3] *= 0.6f;
++                for (int c = 4; c < channels; c++) f[c] *= 0.7f;
 +            } else if (channels == 2) {
 +                float mid = (f[0] + f[1]) * 0.5f, side = (f[0] - f[1]) * 0.5f;
-+                mid *= 1.35f;
-+                side *= 0.7f;
++                mid = lowCut.process(presence.process(mid)) * 1.25f;
++                side *= 0.75f;
 +                f[0] = mid + side;
 +                f[1] = mid - side;
 +            }
-+            // compressor: above about -14 dBFS reduce 3:1, fast attack, slow release
 +            float peak = 0f;
 +            for (int c = 0; c < channels; c++) peak = Math.max(peak, Math.abs(f[c]));
-+            env = peak > env ? env + (peak - env) * 0.01f : env + (peak - env) * 0.0002f;
-+            float target = 1f;
-+            float th = 0.2f;
-+            if (env > th) target = (th + (env - th) / 3f) / env;
-+            target *= 1.25f;   // make-up so quiet speech ends up louder than before
-+            gain += (target - gain) * 0.002f;
++            env += (peak - env) * (peak > env ? atk : rel);
++            float target = env > th ? (float) Math.pow(env / th, 1 / 2.5 - 1) : 1f;
++            target *= makeup;
++            gain += (target - gain) * gainSmooth;
 +            for (int c = 0; c < channels; c++) {
 +                float v = f[c] * gain;
-+                if (v > 0.98f) v = 0.98f;
-+                else if (v < -0.98f) v = -0.98f;
++                // soft limiter above -1 dBFS
++                if (v > 0.89f) v = 0.89f + (float) Math.tanh((v - 0.89f) / 0.11f) * 0.1f;
++                else if (v < -0.89f) v = -0.89f + (float) Math.tanh((v + 0.89f) / 0.11f) * 0.1f;
 +                out.putShort((short) (v * 32767f));
 +            }
++            if (env > th) loud++;
++        }
++        frames += n;
++        if (frames > rate * 30L) {
++            Log.d("Titulky", "dialog boost: active, " + channels + " ch, compressing " + (100 * loud / frames) + " % of the time, gain now " + String.format(java.util.Locale.ROOT, "%.2f", gain));
++            frames = loud = 0;
 +        }
 +        input.position(input.limit());
 +        out.flip();
@@ -109,6 +136,44 @@ index 0000000..ac5cdbe
 +    protected void onFlush() {
 +        env = 0f;
 +        gain = 1f;
++        presence.clear();
++        lowCut.clear();
++    }
++
++    /** RBJ cookbook biquad. */
++    private static final class Biquad {
++        private float b0 = 1, b1, b2, a1, a2, z1, z2;
++
++        void peaking(int fs, double f0, double q, double db) {
++            double A = Math.pow(10, db / 40), w = 2 * Math.PI * f0 / fs, al = Math.sin(w) / (2 * q), cw = Math.cos(w);
++            set(1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A);
++        }
++
++        void lowShelf(int fs, double f0, double db) {
++            double A = Math.pow(10, db / 40), w = 2 * Math.PI * f0 / fs, cw = Math.cos(w), sw = Math.sin(w);
++            double al = sw / 2 * Math.sqrt(2), sa = 2 * Math.sqrt(A) * al;
++            set(A * ((A + 1) - (A - 1) * cw + sa), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - sa),
++                    (A + 1) + (A - 1) * cw + sa, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - sa);
++        }
++
++        private void set(double nb0, double nb1, double nb2, double na0, double na1, double na2) {
++            b0 = (float) (nb0 / na0);
++            b1 = (float) (nb1 / na0);
++            b2 = (float) (nb2 / na0);
++            a1 = (float) (na1 / na0);
++            a2 = (float) (na2 / na0);
++        }
++
++        float process(float x) {
++            float y = b0 * x + z1;
++            z1 = b1 * x - a1 * y + z2;
++            z2 = b2 * x - a2 * y;
++            return y;
++        }
++
++        void clear() {
++            z1 = z2 = 0;
++        }
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
