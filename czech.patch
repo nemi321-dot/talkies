@@ -29,7 +29,7 @@ index 08d221a..ebab331 100644
      }
      compileOptions {
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 62a72d4..e5cba64 100644
+index 62a72d4..643f91c 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -68,7 +68,7 @@
@@ -41,7 +41,20 @@ index 62a72d4..e5cba64 100644
          <service
              android:name=".SleepService"
              android:exported="true"
-@@ -93,7 +93,7 @@
+@@ -83,6 +83,12 @@
+         </service>
+ 
+         <receiver android:name=".Sleep$Alarm" android:exported="false" />
++        <!-- Sleep timer set from our video player: it turns the whole projector off, with the usual warning. -->
++        <receiver android:name=".Sleep$Remote" android:exported="true">
++            <intent-filter>
++                <action android:name="com.techpp.glass.SET_SLEEP" />
++            </intent-filter>
++        </receiver>
+ 
+         <!-- After a restart or an update: put the accessibility service back if a force stop switched it off. -->
+         <receiver android:name=".ServiceRepair$Starter" android:exported="false">
+@@ -93,7 +99,7 @@
          </receiver>
  
          <!-- Recently watched: holds notification access so Android shares which media sessions play and their
@@ -2568,6 +2581,36 @@ index 50ece24..c122c48 100644
          return action;
      }
  
+diff --git a/app/src/main/java/com/techpp/glass/Sleep.java b/app/src/main/java/com/techpp/glass/Sleep.java
+index ba69335..734dbd8 100644
+--- a/app/src/main/java/com/techpp/glass/Sleep.java
++++ b/app/src/main/java/com/techpp/glass/Sleep.java
+@@ -47,6 +47,25 @@ final class Sleep {
+         }
+     }
+ 
++    /**
++     * The sleep timer set from our video player (Just Player Titulky): extra "minutes", 0 = off. Only that app
++     * may set it.
++     */
++    public static class Remote extends BroadcastReceiver {
++        static final String PLAYER = "com.brouken.player.titulky";
++
++        @Override
++        public void onReceive(Context c, Intent intent) {
++            if (Build.VERSION.SDK_INT >= 34) {
++                String from = getSentFromPackage();
++                if (from != null && !PLAYER.equals(from)) return;
++            }
++            int minutes = intent.getIntExtra("minutes", 0);
++            if (minutes < 0 || minutes > 600) return;
++            set(c, minutes);
++        }
++    }
++
+     /** The countdown reached 0: sleep now, and drop the fallback alarm. */
+     static void fire(Context c) {
+         if (prefs(c).getLong(AT, 0) <= 0) return;
 diff --git a/app/src/main/java/com/techpp/glass/SleepService.java b/app/src/main/java/com/techpp/glass/SleepService.java
 index f1434b9..4b18af4 100644
 --- a/app/src/main/java/com/techpp/glass/SleepService.java

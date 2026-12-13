@@ -11,6 +11,18 @@ index 3dae274..69a6cb4 100644
          minSdkVersion 24
          targetSdkVersion 36
          versionCode 221
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 1350868..05d6c44 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -15,6 +15,7 @@
+     <uses-permission android:name="android.permission.INTERNET" />
+ 
+     <queries>
++        <package android:name="com.techpp.glass" />
+         <intent>
+             <action android:name="android.intent.action.OPEN_DOCUMENT" />
+ 
 diff --git a/app/src/main/java/com/brouken/player/DialogBoost.java b/app/src/main/java/com/brouken/player/DialogBoost.java
 new file mode 100644
 index 0000000..ac5cdbe
@@ -483,10 +495,10 @@ index 97673c7..a164407 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..7538a6c
+index 0000000..9672848
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,700 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -901,14 +913,17 @@ index 0000000..7538a6c
 +            if (sleepAt <= 0 || activity == null) return;
 +            long left = sleepAt - System.currentTimeMillis();
 +            if (left <= 0) {
++                // Talkies turns the projector off (with its own "OK = 15 more minutes" card); stopping the player
++                // then hands the position back to Stremio. If Talkies can't, at least stop the film a bit later.
 +                sleepAt = 0;
 +                sleepIndex = 0;
++                if (talkiesSleep) return;
 +                if (PlayerActivity.player != null) PlayerActivity.player.pause();
 +                android.util.Log.d("Titulky", "exit: sleep timer");
-+                activity.finish();   // hands the position back to Stremio
++                activity.finish();
 +                return;
 +            }
-+            if (left <= 60_000 && !sleepWarned) {
++            if (left <= 60_000 && !sleepWarned && !talkiesSleep) {
 +                sleepWarned = true;
 +                android.widget.Toast.makeText(activity, "Přehrávání se za minutu vypne (časovač) – změníš ho v panelu Zvuk", android.widget.Toast.LENGTH_LONG).show();
 +            }
@@ -921,8 +936,25 @@ index 0000000..7538a6c
 +        return SLEEP_MIN[sleepIndex] + " min (zbývá " + Math.max(1, (sleepAt - System.currentTimeMillis() + 59_999) / 60_000) + ")";
 +    }
 +
++    private static boolean talkiesSleep;
++
++    /** Asks Talkies (the home screen) to turn the whole projector off in that many minutes; 0 = cancel. */
++    private static boolean setTalkiesSleep(int minutes) {
++        try {
++            android.content.Intent i = new android.content.Intent("com.techpp.glass.SET_SLEEP")
++                    .setClassName("com.techpp.glass", "com.techpp.glass.Sleep$Remote")
++                    .putExtra("minutes", minutes);
++            activity.sendBroadcast(i);
++            return activity.getPackageManager().queryBroadcastReceivers(i, 0).size() > 0;
++        } catch (Exception e) {
++            android.util.Log.w("Titulky", "sleep via Talkies: " + e);
++            return false;
++        }
++    }
++
 +    private static void nextSleep() {
 +        sleepIndex = (sleepIndex + 1) % SLEEP_MIN.length;
++        talkiesSleep = setTalkiesSleep(SLEEP_MIN[sleepIndex]);
 +        handler.removeCallbacks(SLEEP);
 +        sleepWarned = false;
 +        if (SLEEP_MIN[sleepIndex] == 0) {
