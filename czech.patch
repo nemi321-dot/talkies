@@ -64,7 +64,7 @@ index 62a72d4..643f91c 100644
              android:name=".WatchService"
              android:exported="true"
 diff --git a/app/src/main/java/com/techpp/glass/Channels.java b/app/src/main/java/com/techpp/glass/Channels.java
-index fea4999..69802f2 100644
+index fea4999..1ffbe7d 100644
 --- a/app/src/main/java/com/techpp/glass/Channels.java
 +++ b/app/src/main/java/com/techpp/glass/Channels.java
 @@ -19,8 +19,8 @@ import java.util.Map;
@@ -145,7 +145,7 @@ index fea4999..69802f2 100644
      /** Saves the order and which are shown. */
      static void save(Context c, List<Channel> list) {
          StringBuilder order = new StringBuilder(), shown = new StringBuilder();
-@@ -135,6 +158,38 @@ final class Channels {
+@@ -135,6 +158,50 @@ final class Channels {
          return out;
      }
  
@@ -175,6 +175,18 @@ index fea4999..69802f2 100644
 +        }
 +        if (best == null) return new ArrayList<>();
 +        readItems(c, best, dir, keep);
++        // Stremio's own pictures are small thumbnails: use the full-size background and poster of the same title.
++        java.util.regex.Pattern tt = java.util.regex.Pattern.compile("tt\\d{5,}");
++        for (Trending.Pick p : best.items) {
++            java.util.regex.Matcher m = tt.matcher((p.intentUri == null ? "" : p.intentUri) + " " + (p.imageUrl == null ? "" : p.imageUrl));
++            Log.i(TAG, "Stremio item " + p.title + " · " + p.intentUri + " · " + p.imageUrl);
++            if (!m.find()) continue;
++            p.imdb = m.group();
++            File big = WatchNext.cached(c, dir, "https://images.metahub.space/background/large/" + p.imdb + "/img", 1280);
++            if (big != null) { p.image = big; keep.add(big.getName()); }
++            File poster = WatchNext.cached(c, dir, "https://images.metahub.space/poster/medium/" + p.imdb + "/img", 400);
++            if (poster != null) { p.poster = poster; keep.add(poster.getName()); }
++        }
 +        File[] files = dir.listFiles();
 +        if (files != null) for (File f : files) if (!keep.contains(f.getName())) f.delete();
 +        Log.i(TAG, "Stremio continue: " + best.items.size());
@@ -184,7 +196,7 @@ index fea4999..69802f2 100644
      private static int count(Context c, long id) {
          try (Cursor cur = c.getContentResolver().query(TvContract.buildPreviewProgramsUriForChannel(id),
                  new String[]{TvContract.PreviewPrograms._ID}, null, null, null)) {
-@@ -160,8 +215,8 @@ final class Channels {
+@@ -160,13 +227,14 @@ final class Channels {
                  p.title = str(cur, 0);
                  String season = str(cur, 6), episode = str(cur, 7), epTitle = str(cur, 8), desc = str(cur, 1);
                  StringBuilder m = new StringBuilder();
@@ -195,6 +207,12 @@ index fea4999..69802f2 100644
                  if (!epTitle.isEmpty() && !epTitle.equals(p.title)) m.append(m.length() > 0 ? " · " : "").append(epTitle);
                  p.meta = m.length() > 0 ? m.toString() : desc;
                  p.intentUri = str(cur, 4).isEmpty() ? null : str(cur, 4);
+                 String art = !str(cur, 3).isEmpty() ? str(cur, 3) : str(cur, 2);
+                 p.id = (ch.key + "\n" + p.title + "\n" + art).hashCode();
++                p.imageUrl = art;
+                 p.image = art.isEmpty() ? null : WatchNext.cached(c, dir, art, ART_W);
+                 if (p.image != null) keep.add(p.image.getName());
+                 ch.items.add(p);
 diff --git a/app/src/main/java/com/techpp/glass/Cricket.java b/app/src/main/java/com/techpp/glass/Cricket.java
 deleted file mode 100644
 index 1733623..0000000
