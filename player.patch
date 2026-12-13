@@ -12,14 +12,15 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 1350868..05d6c44 100644
+index 1350868..c58ed77 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
      <uses-permission android:name="android.permission.INTERNET" />
  
      <queries>
 +        <package android:name="com.techpp.glass" />
++        <package android:name="com.stremio.one" />
          <intent>
              <action android:name="android.intent.action.OPEN_DOCUMENT" />
  
@@ -110,8 +111,174 @@ index 0000000..ac5cdbe
 +        gain = 1f;
 +    }
 +}
+diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
+new file mode 100644
+index 0000000..1fbb2b7
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/NextEpisode.java
+@@ -0,0 +1,160 @@
++package com.brouken.player;
++
++import android.content.Intent;
++import android.graphics.Color;
++import android.net.Uri;
++import android.text.SpannableString;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.text.style.RelativeSizeSpan;
++import android.util.Log;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.KeyEvent;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.TextView;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.util.Locale;
++
++/**
++ * "Další díl": near the end of an episode a card offers the next one; OK (or the episode simply ending) opens
++ * Stremio on that episode's sources, where one click starts it in this player again. Stremio hands an external
++ * player a single episode only, so this is as close to its own autoplay as we can get.
++ */
++final class NextEpisode {
++    private static final String TAG = "Titulky";
++
++    static volatile String seriesId, nextVideoId, nextLabel;
++    private static boolean dismissed;
++    private static TextView card;
++
++    static void reset() {
++        seriesId = nextVideoId = nextLabel = null;
++        dismissed = false;
++        hide();
++    }
++
++    /** Called from the subtitle fetcher (background thread) once it knows the series and episode. */
++    static void find(String json, String id, int season, int episode) {
++        try {
++            JSONArray videos = new JSONObject(json).getJSONObject("meta").getJSONArray("videos");
++            JSONObject best = null;
++            int bs = 0, be = 0;
++            for (int i = 0; i < videos.length(); i++) {
++                JSONObject v = videos.getJSONObject(i);
++                int s = v.optInt("season", 0), e = v.optInt("episode", v.optInt("number", 0));
++                if (s <= 0 || e <= 0) continue;   // specials
++                boolean after = s > season || (s == season && e > episode);
++                if (!after) continue;
++                if (best == null || s < bs || (s == bs && e < be)) {
++                    best = v;
++                    bs = s;
++                    be = e;
++                }
++            }
++            if (best == null) {
++                Log.d(TAG, "next episode: none after S" + season + "E" + episode);
++                return;
++            }
++            String vid = best.optString("id", id + ":" + bs + ":" + be);
++            String name = best.optString("name", best.optString("title", ""));
++            seriesId = id;
++            nextVideoId = vid;
++            nextLabel = String.format(Locale.ROOT, "S%02dE%02d", bs, be) + (name.isEmpty() ? "" : " · " + name);
++            Log.d(TAG, "next episode: " + nextVideoId + " " + nextLabel);
++        } catch (Exception e) {
++            Log.w(TAG, "next episode: " + e);
++        }
++    }
++
++    static boolean available() {
++        return nextVideoId != null && seriesId != null && !dismissed;
++    }
++
++    static boolean shown() {
++        return card != null;
++    }
++
++    /** From the 40 ms tick: show the card in the last minute (or the last 3 % for long credits). */
++    static void tick(PlayerActivity a, long pos, long dur) {
++        if (!available() || card != null || dur <= 0) return;
++        long left = dur - pos;
++        if (left > 0 && left <= Math.max(60_000, dur * 3 / 100)) show(a);
++    }
++
++    private static void show(PlayerActivity a) {
++        FrameLayout root = a.findViewById(android.R.id.content);
++        TextView v = new TextView(a);
++        String t1 = "Další díl";
++        String t2 = nextLabel;
++        String t3 = "OK = přehrát · Zpět = zůstat";
++        String text = t1 + "\n" + t2 + "\n" + t3;
++        SpannableString s = new SpannableString(text);
++        s.setSpan(new ForegroundColorSpan(StremioUi.ACCENT), 0, t1.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        int st = text.length() - t3.length();
++        s.setSpan(new ForegroundColorSpan(StremioUi.DIM), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        s.setSpan(new RelativeSizeSpan(0.85f), st, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        v.setText(s);
++        v.setTextColor(Color.WHITE);
++        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        v.setMaxWidth(StremioUi.dp(320));
++        v.setBackground(SubsPanel.round(StremioUi.PANEL_BG, StremioUi.dp(14)));
++        v.setPadding(StremioUi.dp(16), StremioUi.dp(11), StremioUi.dp(16), StremioUi.dp(11));
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
++                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
++        lp.setMargins(0, 0, StremioUi.dp(24), StremioUi.dp(110));
++        root.addView(v, lp);
++        card = v;
++    }
++
++    static void hide() {
++        if (card == null) return;
++        ViewGroup p = (ViewGroup) card.getParent();
++        if (p != null) p.removeView(card);
++        card = null;
++    }
++
++    /** OK / Back while the card is up (controls hidden). */
++    static boolean handleKey(PlayerActivity a, KeyEvent e) {
++        if (card == null) return false;
++        int k = e.getKeyCode();
++        boolean up = e.getAction() == KeyEvent.ACTION_UP;
++        if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
++            if (up) go(a);
++            return true;
++        }
++        if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
++            if (up) {
++                dismissed = true;
++                hide();
++            }
++            return true;
++        }
++        return false;
++    }
++
++    /** Opens Stremio on the next episode's sources and closes the player (which returns the position first). */
++    static boolean go(PlayerActivity a) {
++        if (!available()) return false;
++        String uri = "stremio:///detail/series/" + Uri.encode(seriesId) + "/" + Uri.encode(nextVideoId);
++        Log.d(TAG, "exit: next episode " + nextVideoId);
++        hide();
++        dismissed = true;
++        // first give Stremio the result of this episode, then (a moment later) open the next one
++        final android.content.Context app = a.getApplicationContext();
++        a.finish();
++        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++            try {
++                app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage("com.stremio.one")
++                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++            } catch (Exception ex) {
++                Log.w(TAG, "next episode: " + ex);
++            }
++        }, 800);
++        return true;
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..a164407 100644
+index 97673c7..4c4d885 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -139,12 +306,13 @@ index 97673c7..a164407 100644
          if (Build.VERSION.SDK_INT == 28 && Build.MANUFACTURER.equalsIgnoreCase("xiaomi") &&
                  (Build.DEVICE.equalsIgnoreCase("oneday") || Build.DEVICE.equalsIgnoreCase("once"))) {
              setContentView(R.layout.activity_player_textureview);
-@@ -308,12 +319,20 @@ public class PlayerActivity extends Activity {
+@@ -308,12 +319,21 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
 +                if (apiSubs.isEmpty() && Utils.isSupportedNetworkUri(uri)) {
 +                    Subs.reset();
++                    NextEpisode.reset();
 +                    Subs.attach(this);
 +                    new TitulkyFetcher(this, uri, apiTitle).start();
 +                }
@@ -160,7 +328,7 @@ index 97673c7..a164407 100644
                  }
              }
              focusPlay = true;
-@@ -329,6 +348,9 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +349,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -170,7 +338,7 @@ index 97673c7..a164407 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +640,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +641,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -183,7 +351,7 @@ index 97673c7..a164407 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +686,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +687,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -192,7 +360,7 @@ index 97673c7..a164407 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -752,6 +778,12 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +779,12 @@ public class PlayerActivity extends Activity {
      public void onStop() {
          super.onStop();
          alive = false;
@@ -205,7 +373,7 @@ index 97673c7..a164407 100644
          if (Build.VERSION.SDK_INT >= 31) {
              playerView.removeCallbacks(barsHider);
          }
-@@ -763,7 +795,8 @@ public class PlayerActivity extends Activity {
+@@ -763,7 +796,8 @@ public class PlayerActivity extends Activity {
      @Override
      public void onBackPressed() {
          restorePlayStateAllowed = false;
@@ -215,7 +383,7 @@ index 97673c7..a164407 100644
      }
  
      @Override
-@@ -771,22 +804,17 @@ public class PlayerActivity extends Activity {
+@@ -771,22 +805,17 @@ public class PlayerActivity extends Activity {
          if (intentReturnResult) {
              Intent intent = new Intent("com.mxtech.intent.result.VIEW");
              intent.putExtra(API_END_BY, playbackFinished ? "playback_completion" : "user");
@@ -247,7 +415,7 @@ index 97673c7..a164407 100644
          }
  
          super.finish();
-@@ -805,7 +833,22 @@ public class PlayerActivity extends Activity {
+@@ -805,7 +834,22 @@ public class PlayerActivity extends Activity {
                  if (SubtitleUtils.isSubtitle(uri, type)) {
                      handleSubtitles(uri);
                  } else {
@@ -270,7 +438,7 @@ index 97673c7..a164407 100644
                      searchSubtitles();
                  }
                  focusPlay = true;
-@@ -824,9 +867,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +868,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -285,7 +453,7 @@ index 97673c7..a164407 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +916,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +917,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -359,7 +527,7 @@ index 97673c7..a164407 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +978,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +979,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -368,7 +536,7 @@ index 97673c7..a164407 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +991,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +992,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -382,7 +550,7 @@ index 97673c7..a164407 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +1008,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1009,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -393,7 +561,7 @@ index 97673c7..a164407 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1279,42 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1280,42 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -439,7 +607,7 @@ index 97673c7..a164407 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1240,7 +1324,7 @@ public class PlayerActivity extends Activity {
+@@ -1240,7 +1325,7 @@ public class PlayerActivity extends Activity {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
                      DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
                      defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
@@ -448,7 +616,7 @@ index 97673c7..a164407 100644
                  }
              }
          }
-@@ -1387,6 +1471,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1472,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -459,7 +627,7 @@ index 97673c7..a164407 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1474,6 +1562,17 @@ public class PlayerActivity extends Activity {
+@@ -1474,6 +1563,17 @@ public class PlayerActivity extends Activity {
          @SuppressLint("SourceLockedOrientationActivity")
          @Override
          public void onPlaybackStateChanged(int state) {
@@ -477,7 +645,16 @@ index 97673c7..a164407 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1813,6 +1912,7 @@ public class PlayerActivity extends Activity {
+@@ -1576,7 +1676,7 @@ public class PlayerActivity extends Activity {
+             } else if (state == Player.STATE_ENDED) {
+                 playbackFinished = true;
+                 if (apiAccess) {
+-                    finish();
++                    if (!NextEpisode.go(PlayerActivity.this)) finish();
+                 }
+             }
+         }
+@@ -1813,6 +1913,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -485,7 +662,7 @@ index 97673c7..a164407 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2070,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2071,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -495,10 +672,10 @@ index 97673c7..a164407 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..9672848
+index 0000000..79c3246
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,700 @@
+@@ -0,0 +1,702 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -756,6 +933,7 @@ index 0000000..9672848
 +
 +    /** Called first from PlayerActivity.dispatchKeyEvent; true = consumed. */
 +    static boolean dispatch(KeyEvent e) {
++        if (!visible && !anyPanelOpen() && NextEpisode.handleKey(activity, e)) return true;
 +        if (root == null) return false;
 +        int k = e.getKeyCode();
 +        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
@@ -856,6 +1034,7 @@ index 0000000..9672848
 +        if (p == null || root == null) return;
 +        boolean buffering = p.getPlaybackState() == Player.STATE_BUFFERING;
 +        spinner.setVisibility(buffering ? View.VISIBLE : View.GONE);
++        if (p.getDuration() != C.TIME_UNSET) NextEpisode.tick(activity, p.getCurrentPosition(), p.getDuration());
 +        if (!visible) return;
 +        update();
 +        boolean autoHide = p.isPlaying() && !anyPanelOpen() && !seek.seeking()
@@ -2619,10 +2798,10 @@ index 0000000..2386aa6
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..136364d
+index 0000000..9129e73
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,463 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -2775,6 +2954,13 @@ index 0000000..136364d
 +        String id = found[0];
 +        Log.d(TAG, "imdb=" + id + " " + found[1] + " type=" + type + " query=" + query + " year=" + year);
 +        String videoId = series && season > 0 ? id + ":" + season + ":" + episode : id;
++        if (series && season > 0) {
++            try {
++                NextEpisode.find(get(client, "https://v3-cinemeta.strem.io/meta/series/" + id + ".json"), id, season, episode);
++            } catch (Exception e) {
++                Log.w(TAG, "next episode: " + e);
++            }
++        }
 +
 +        List<Subs.Track> found2 = new ArrayList<>();
 +        List<Subs.Track> local = readLocal(videoId);
