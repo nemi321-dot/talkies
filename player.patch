@@ -343,7 +343,7 @@ index 0000000..1fbb2b7
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..835494d 100644
+index 97673c7..a81485b 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -371,13 +371,14 @@ index 97673c7..835494d 100644
          if (Build.VERSION.SDK_INT == 28 && Build.MANUFACTURER.equalsIgnoreCase("xiaomi") &&
                  (Build.DEVICE.equalsIgnoreCase("oneday") || Build.DEVICE.equalsIgnoreCase("once"))) {
              setContentView(R.layout.activity_player_textureview);
-@@ -308,12 +319,21 @@ public class PlayerActivity extends Activity {
+@@ -308,12 +319,22 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
 +                if (apiSubs.isEmpty() && Utils.isSupportedNetworkUri(uri)) {
 +                    Subs.reset();
 +                    NextEpisode.reset();
++                    sourceRetried = false;
 +                    Subs.attach(this);
 +                    new TitulkyFetcher(this, uri, apiTitle).start();
 +                }
@@ -393,7 +394,7 @@ index 97673c7..835494d 100644
                  }
              }
              focusPlay = true;
-@@ -329,6 +349,9 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +350,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -403,7 +404,7 @@ index 97673c7..835494d 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +641,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +642,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -416,7 +417,7 @@ index 97673c7..835494d 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +687,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +688,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -425,7 +426,7 @@ index 97673c7..835494d 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -752,6 +779,12 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +780,12 @@ public class PlayerActivity extends Activity {
      public void onStop() {
          super.onStop();
          alive = false;
@@ -438,7 +439,7 @@ index 97673c7..835494d 100644
          if (Build.VERSION.SDK_INT >= 31) {
              playerView.removeCallbacks(barsHider);
          }
-@@ -763,7 +796,8 @@ public class PlayerActivity extends Activity {
+@@ -763,7 +797,8 @@ public class PlayerActivity extends Activity {
      @Override
      public void onBackPressed() {
          restorePlayStateAllowed = false;
@@ -448,7 +449,7 @@ index 97673c7..835494d 100644
      }
  
      @Override
-@@ -771,22 +805,17 @@ public class PlayerActivity extends Activity {
+@@ -771,22 +806,17 @@ public class PlayerActivity extends Activity {
          if (intentReturnResult) {
              Intent intent = new Intent("com.mxtech.intent.result.VIEW");
              intent.putExtra(API_END_BY, playbackFinished ? "playback_completion" : "user");
@@ -480,7 +481,7 @@ index 97673c7..835494d 100644
          }
  
          super.finish();
-@@ -805,7 +834,22 @@ public class PlayerActivity extends Activity {
+@@ -805,7 +835,22 @@ public class PlayerActivity extends Activity {
                  if (SubtitleUtils.isSubtitle(uri, type)) {
                      handleSubtitles(uri);
                  } else {
@@ -503,7 +504,7 @@ index 97673c7..835494d 100644
                      searchSubtitles();
                  }
                  focusPlay = true;
-@@ -824,9 +868,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +869,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -518,7 +519,7 @@ index 97673c7..835494d 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +917,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +918,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -558,14 +559,7 @@ index 97673c7..835494d 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -576,7 +570,14 @@ index 97673c7..835494d 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -592,7 +593,7 @@ index 97673c7..835494d 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +979,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +980,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -601,7 +602,7 @@ index 97673c7..835494d 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +992,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +993,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -615,7 +616,7 @@ index 97673c7..835494d 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +1009,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1010,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -626,7 +627,7 @@ index 97673c7..835494d 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1280,49 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1281,49 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -679,7 +680,7 @@ index 97673c7..835494d 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1238,9 +1330,9 @@ public class PlayerActivity extends Activity {
+@@ -1238,9 +1331,9 @@ public class PlayerActivity extends Activity {
                  String userInfo = mPrefs.mediaUri.getUserInfo();
                  if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
@@ -691,7 +692,7 @@ index 97673c7..835494d 100644
                  }
              }
          }
-@@ -1387,6 +1479,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1480,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -702,7 +703,7 @@ index 97673c7..835494d 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1474,6 +1570,17 @@ public class PlayerActivity extends Activity {
+@@ -1474,6 +1571,17 @@ public class PlayerActivity extends Activity {
          @SuppressLint("SourceLockedOrientationActivity")
          @Override
          public void onPlaybackStateChanged(int state) {
@@ -720,7 +721,7 @@ index 97673c7..835494d 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1576,7 +1683,7 @@ public class PlayerActivity extends Activity {
+@@ -1576,7 +1684,7 @@ public class PlayerActivity extends Activity {
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
                  if (apiAccess) {
@@ -729,7 +730,33 @@ index 97673c7..835494d 100644
                  }
              }
          }
-@@ -1813,6 +1920,7 @@ public class PlayerActivity extends Activity {
+@@ -1587,6 +1695,16 @@ public class PlayerActivity extends Activity {
+             if (error instanceof ExoPlaybackException) {
+                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
+                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
++                    // Some hosts (Webshare links) can't start in the middle of the file: retry from the start once
++                    if (player != null && !sourceRetried && player.getCurrentPosition() > 1000) {
++                        sourceRetried = true;
++                        android.util.Log.d("Titulky", "source error at " + player.getCurrentPosition() + " ms: retrying from the start");
++                        android.widget.Toast.makeText(PlayerActivity.this, "Soubor neumí začít uprostřed – pouštím od začátku", android.widget.Toast.LENGTH_LONG).show();
++                        player.seekTo(0);
++                        player.prepare();
++                        player.play();
++                        return;
++                    }
+                     releasePlayer(false);
+                     return;
+                 }
+@@ -1599,6 +1717,8 @@ public class PlayerActivity extends Activity {
+         }
+     }
+ 
++    private static boolean sourceRetried;
++
+     private void enableRotation() {
+         try {
+             if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
+@@ -1813,6 +1933,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -737,7 +764,7 @@ index 97673c7..835494d 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2078,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2091,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
