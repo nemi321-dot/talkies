@@ -757,7 +757,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..c151aa1 100644
+index a7425a2..d641c00 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -2397,7 +2397,7 @@ index a7425a2..c151aa1 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2650,109 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2650,114 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -2492,7 +2492,12 @@ index a7425a2..c151aa1 100644
 +        if (!inFront) return;
 +        android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
 +        if (am == null) return;
-+        for (String p : new String[]{"com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"}) {
++        java.util.List<String> stop = new java.util.ArrayList<>(java.util.Arrays.asList(
++                "com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"));
++        // Netflix starts itself at boot (a system app with a boot receiver adb may not disable) and holds ~100 MB:
++        // end it right after boot; later it was opened by someone, so leave it warm.
++        if (android.os.SystemClock.elapsedRealtime() < 10 * 60_000L) stop.add(Trending.NETFLIX);
++        for (String p : stop) {
 +            try {
 +                am.killBackgroundProcesses(p);
 +            } catch (Exception e) {
