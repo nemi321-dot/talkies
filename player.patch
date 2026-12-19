@@ -584,7 +584,7 @@ index 0000000..d62335e
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..827886c 100644
+index 97673c7..24f67eb 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -975,7 +975,7 @@ index 97673c7..827886c 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1474,6 +1593,17 @@ public class PlayerActivity extends Activity {
+@@ -1474,6 +1593,27 @@ public class PlayerActivity extends Activity {
          @SuppressLint("SourceLockedOrientationActivity")
          @Override
          public void onPlaybackStateChanged(int state) {
@@ -983,6 +983,16 @@ index 97673c7..827886c 100644
 +                bufStart = android.os.SystemClock.elapsedRealtime();
 +                bufRx0 = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
 +                android.util.Log.d("Titulky", "buffering start: pos=" + player.getCurrentPosition() / 1000 + "s ahead=" + player.getTotalBufferedDuration() / 1000 + "s");
++                // Stuck: lots buffered ahead but still not playing (e.g. a new audio track never loads because the
++                // buffer is full of picture). After 8 s, jump to the same spot once to load everything again.
++                final long stuckFrom = bufStart;
++                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++                    if (player != null && bufStart == stuckFrom && player.getPlaybackState() == Player.STATE_BUFFERING
++                            && player.getTotalBufferedDuration() > 15_000 && !player.isLoading()) {
++                        android.util.Log.d("Titulky", "stuck buffering with " + player.getTotalBufferedDuration() / 1000 + "s ahead: reloading here");
++                        player.seekTo(player.getCurrentPosition());
++                    }
++                }, 8000);
 +            } else if (state != Player.STATE_BUFFERING && bufStart != 0) {
 +                long ms = Math.max(1, android.os.SystemClock.elapsedRealtime() - bufStart);
 +                long rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()) - bufRx0;
@@ -993,7 +1003,7 @@ index 97673c7..827886c 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1485,6 +1615,7 @@ public class PlayerActivity extends Activity {
+@@ -1485,6 +1625,7 @@ public class PlayerActivity extends Activity {
              setEndControlsVisible(haveMedia && (state == Player.STATE_ENDED || isNearEnd));
  
              if (state == Player.STATE_READY) {
@@ -1001,7 +1011,7 @@ index 97673c7..827886c 100644
                  frameRendered = true;
  
                  if (videoLoading) {
-@@ -1576,7 +1707,7 @@ public class PlayerActivity extends Activity {
+@@ -1576,7 +1717,7 @@ public class PlayerActivity extends Activity {
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
                  if (apiAccess) {
@@ -1010,7 +1020,7 @@ index 97673c7..827886c 100644
                  }
              }
          }
-@@ -1587,7 +1718,17 @@ public class PlayerActivity extends Activity {
+@@ -1587,7 +1728,17 @@ public class PlayerActivity extends Activity {
              if (error instanceof ExoPlaybackException) {
                  final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                  if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
@@ -1029,7 +1039,7 @@ index 97673c7..827886c 100644
                      return;
                  }
                  if (controllerVisible && controllerVisibleFully) {
-@@ -1599,6 +1740,58 @@ public class PlayerActivity extends Activity {
+@@ -1599,6 +1750,58 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -1088,7 +1098,7 @@ index 97673c7..827886c 100644
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +2006,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2016,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -1096,7 +1106,7 @@ index 97673c7..827886c 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2164,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2174,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -1106,10 +1116,10 @@ index 97673c7..827886c 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..d411890
+index 0000000..f0333ff
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,733 @@
+@@ -0,0 +1,736 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1736,6 +1746,9 @@ index 0000000..d411890
 +                    if (f.language != null) Subs.prefs(activity).edit().putString("audioLang", f.language).apply();
 +                    PlayerActivity.player.setTrackSelectionParameters(PlayerActivity.player.getTrackSelectionParameters().buildUpon()
 +                            .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), idx)).build());
++                    // In one big file (4K MKV) the buffer is already full of picture, so the new audio would never
++                    // load: jump to the same spot so picture and the new audio load again together.
++                    if (!sel) PlayerActivity.player.seekTo(PlayerActivity.player.getCurrentPosition());
 +                    closeAudio();
 +                });
 +                card.addView(v);
