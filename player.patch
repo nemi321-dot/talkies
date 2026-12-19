@@ -584,7 +584,7 @@ index 0000000..d62335e
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..631887b 100644
+index 97673c7..a7f8c21 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -946,7 +946,7 @@ index 97673c7..631887b 100644
 +                // High-bitrate 4K REMUX over HTTP: wait for more data after a seek so playback does not stutter
 +                .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
 +                        .setBufferDurationsMs(30_000, 60_000, 10_000, 12_000)
-+                        .setTargetBufferBytes(bufferBytes())
++                        .setTargetBufferBytes((int) bufferBytes())
 +                        .setPrioritizeTimeOverSizeThresholds(false)
 +                        .build());
  
