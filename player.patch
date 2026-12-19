@@ -26,10 +26,10 @@ index 1350868..c58ed77 100644
  
 diff --git a/app/src/main/java/com/brouken/player/DialogBoost.java b/app/src/main/java/com/brouken/player/DialogBoost.java
 new file mode 100644
-index 0000000..4a7b5f8
+index 0000000..946aa54
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/DialogBoost.java
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,197 @@
 +package com.brouken.player;
 +
 +import android.util.Log;
@@ -58,8 +58,13 @@ index 0000000..4a7b5f8
 +    static volatile int level = 0;
 +    static final String[] NAMES = {"Vypnuto", "Jemné", "Střední", "Silné"};
 +    // per level: presence dB, low cut dB, centre/mid gain, sides, compressor threshold, ratio, make-up
-+    private static final double[] PRES = {0, 2.5, 4, 6}, LOW = {0, -2, -4, -6};
-+    private static final float[] VOICE = {1, 1.5f, 2.0f, 2.6f}, MID = {1, 1.12f, 1.25f, 1.4f}, SIDE = {1, 0.85f, 0.75f, 0.6f};
++    private static final double[] PRES = {0, 3, 5, 7}, LOW = {0, -3, -5, -7};
++    private static final float[] VOICE = {1, 1.6f, 2.2f, 3.0f}, MID = {1, 1.2f, 1.4f, 1.6f}, SIDE = {1, 0.8f, 0.65f, 0.5f};
++    /** While someone speaks, everything except the voice goes down by this much (smoothly, like TV "dialogue ducking"). */
++    private static final float[] DUCK = {1, 0.8f, 0.63f, 0.5f};
++    /** For the audio panel: what the boost can do with the current sound, and whether sound runs through it. */
++    static volatile String status = "zvuk zatím neprošel";
++    static volatile long lastAudio = 0;
 +    private static final float[] TH = {1, 0.11f, 0.079f, 0.056f}, RATIO = {1, 1.8f, 2.5f, 3.5f}, MAKEUP = {1, 1.3f, 1.6f, 2.0f};
 +    private int configured = -1;
 +
@@ -71,15 +76,25 @@ index 0000000..4a7b5f8
 +    private int channels, rate;
 +    // biquads on the voice signal: presence peak and low shelf (state per filter)
 +    private final Biquad presence = new Biquad(), lowCut = new Biquad();
-+    private float env = 0f, gain = 1f;
++    private float env = 0f, gain = 1f, duckEnv = 0f, duck = 1f, duckAtk, duckRel;
++    private double rmsIn, rmsOut;
 +    private float atk, rel, gainSmooth;
 +    private long frames, loud;
 +
 +    @Override
 +    protected AudioFormat onConfigure(AudioFormat in) throws UnhandledAudioFormatException {
 +        Log.d("Titulky", "dialog boost: input " + in.channelCount + " ch, " + in.sampleRate + " Hz, encoding " + in.encoding);
-+        if (in.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET;
++        if (in.encoding != C.ENCODING_PCM_16BIT) {
++            status = "nefunguje: zvuk jde ve formátu " + in.encoding + " mimo zesílení";
++            return AudioFormat.NOT_SET;
++        }
 +        channels = in.channelCount;
++        status = channels >= 6 ? (channels >= 8 ? "7.1" : "5.1") + ": zesílí prostřední kanál s řečí"
++                : channels == 2 ? "stereo: slabší účinek, řeč a efekty jsou smíchané" : channels + " kan.: beze změny";
++        duckEnv = 0f;
++        duck = 1f;
++        duckAtk = (float) (1 - Math.exp(-1.0 / (0.030 * in.sampleRate)));
++        duckRel = (float) (1 - Math.exp(-1.0 / (0.500 * in.sampleRate)));
 +        rate = in.sampleRate;
 +        configured = -1;
 +        atk = (float) (1 - Math.exp(-1.0 / (0.010 * rate)));
@@ -93,6 +108,7 @@ index 0000000..4a7b5f8
 +        int remaining = input.remaining();
 +        if (remaining == 0) return;
 +        ByteBuffer out = replaceOutputBuffer(remaining);
++        lastAudio = System.currentTimeMillis();
 +        if (!enabled || channels <= 0) {
 +            out.put(input);
 +            out.flip();
@@ -107,21 +123,33 @@ index 0000000..4a7b5f8
 +        input.order(ByteOrder.nativeOrder());
 +        int n = remaining / (2 * channels);
 +        float[] f = new float[channels];
++        final float duckTo = DUCK[lv];
 +        final float th = TH[lv], makeup = MAKEUP[lv], ratio = RATIO[lv], voiceGain = VOICE[lv], midGain = MID[lv], sideGain = SIDE[lv];
 +        for (int i = 0; i < n; i++) {
 +            for (int c = 0; c < channels; c++) f[c] = input.getShort() / 32768f;
 +            if (channels >= 6) {
 +                // L R C LFE Ls Rs (+ Lb Rb)
 +                float voice = lowCut.process(presence.process(f[2]));
++                float va = Math.abs(voice);
++                duckEnv += (va - duckEnv) * (va > duckEnv ? duckAtk : duckRel);
++                float dt = duckEnv > 0.01f ? duckTo : 1f;   // speech present (above about -40 dBFS)
++                duck += (dt - duck) * gainSmooth;
++                rmsIn += f[2] * f[2];
 +                f[2] = voice * voiceGain;
-+                f[0] *= 0.8f;
-+                f[1] *= 0.8f;
-+                f[3] *= 0.6f;
-+                for (int c = 4; c < channels; c++) f[c] *= 0.7f;
++                f[0] *= 0.8f * duck;
++                f[1] *= 0.8f * duck;
++                f[3] *= 0.6f * duck;
++                for (int c = 4; c < channels; c++) f[c] *= 0.7f * duck;
 +            } else if (channels == 2) {
 +                float mid = (f[0] + f[1]) * 0.5f, side = (f[0] - f[1]) * 0.5f;
-+                mid = lowCut.process(presence.process(mid)) * midGain;
-+                side *= sideGain;
++                rmsIn += mid * mid;
++                mid = lowCut.process(presence.process(mid));
++                float ma = Math.abs(mid);
++                duckEnv += (ma - duckEnv) * (ma > duckEnv ? duckAtk : duckRel);
++                float dt = duckEnv > 0.01f ? duckTo : 1f;
++                duck += (dt - duck) * gainSmooth;
++                mid *= midGain;
++                side *= sideGain * duck;
 +                f[0] = mid + side;
 +                f[1] = mid - side;
 +            }
@@ -137,13 +165,17 @@ index 0000000..4a7b5f8
 +                if (v > 0.89f) v = 0.89f + (float) Math.tanh((v - 0.89f) / 0.11f) * 0.1f;
 +                else if (v < -0.89f) v = -0.89f + (float) Math.tanh((v + 0.89f) / 0.11f) * 0.1f;
 +                out.putShort((short) (v * 32767f));
++                if (c == (channels >= 6 ? 2 : 0)) rmsOut += v * v;
 +            }
 +            if (env > th) loud++;
 +        }
 +        frames += n;
 +        if (frames > rate * 30L) {
-+            Log.d("Titulky", "dialog boost: active, " + channels + " ch, compressing " + (100 * loud / frames) + " % of the time, gain now " + String.format(java.util.Locale.ROOT, "%.2f", gain));
++            Log.d("Titulky", "dialog boost: active, " + channels + " ch, compressing " + (100 * loud / frames) + " % of the time, gain now "
++                    + String.format(java.util.Locale.ROOT, "%.2f, voice %+.1f dB, others ducked to %.2f", gain,
++                    10 * Math.log10((rmsOut + 1e-12) / (rmsIn + 1e-12)), duck));
 +            frames = loud = 0;
++            rmsIn = rmsOut = 0;
 +        }
 +        input.position(input.limit());
 +        out.flip();
@@ -153,6 +185,8 @@ index 0000000..4a7b5f8
 +    protected void onFlush() {
 +        env = 0f;
 +        gain = 1f;
++        duckEnv = 0f;
++        duck = 1f;
 +        presence.clear();
 +        lowCut.clear();
 +    }
@@ -195,10 +229,10 @@ index 0000000..4a7b5f8
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..1fbb2b7
+index 0000000..d62335e
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,350 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -222,19 +256,30 @@ index 0000000..1fbb2b7
 +import java.util.Locale;
 +
 +/**
-+ * "Další díl": near the end of an episode a card offers the next one; OK (or the episode simply ending) opens
-+ * Stremio on that episode's sources, where one click starts it in this player again. Stremio hands an external
-+ * player a single episode only, so this is as close to its own autoplay as we can get.
++ * "Další díl": near the end of an episode a card offers the next one; OK (or the episode simply ending) plays it.
++ * When the addon that gave this episode has the same source for the next one (same bingeGroup, as Stremio's own
++ * binge-watching uses), it starts right here; otherwise Stremio opens on that episode's sources.
 + */
 +final class NextEpisode {
 +    private static final String TAG = "Titulky";
 +
 +    static volatile String seriesId, nextVideoId, nextLabel;
++    /** The episode playing now (stream URL as Stremio gave it, its file name, Stremio video id). */
++    static volatile Uri curUri;
++    static volatile String curFileName, curVideoId;
++    private static volatile int nextSeason, nextEpisode;
++    /** The next episode's stream from the same addon and the same "bingeGroup", once found. */
++    static volatile Uri nextStream;
++    /** Where to go if that stream fails: Stremio's page of the episode. */
++    static volatile String fallbackUri;
++    private static volatile boolean resolving;
 +    private static boolean dismissed;
 +    private static TextView card;
 +
 +    static void reset() {
 +        seriesId = nextVideoId = nextLabel = null;
++        nextStream = null;
++        resolving = false;
 +        dismissed = false;
 +        hide();
 +    }
@@ -264,6 +309,9 @@ index 0000000..1fbb2b7
 +            String vid = best.optString("id", id + ":" + bs + ":" + be);
 +            String name = best.optString("name", best.optString("title", ""));
 +            seriesId = id;
++            curVideoId = id + ":" + season + ":" + episode;
++            nextSeason = bs;
++            nextEpisode = be;
 +            nextVideoId = vid;
 +            nextLabel = String.format(Locale.ROOT, "S%02dE%02d", bs, be) + (name.isEmpty() ? "" : " · " + name);
 +            Log.d(TAG, "next episode: " + nextVideoId + " " + nextLabel);
@@ -284,7 +332,176 @@ index 0000000..1fbb2b7
 +    static void tick(PlayerActivity a, long pos, long dur) {
 +        if (!available() || card != null || dur <= 0) return;
 +        long left = dur - pos;
-+        if (left > 0 && left <= Math.max(60_000, dur * 3 / 100)) show(a);
++        if (left > 0 && left <= Math.max(60_000, dur * 3 / 100)) {
++            show(a);
++            resolve(a);
++        }
++    }
++
++    static void setCurrent(Uri uri, String fileName) {
++        curUri = uri;
++        curFileName = fileName;
++    }
++
++    /**
++     * Stremio's binge-watching, done here: ask the addon that gave this episode for the next one's streams and take
++     * the one with the same behaviorHints.bingeGroup (same release group / quality / language). Background thread.
++     */
++    private static void resolve(PlayerActivity a) {
++        if (resolving || nextStream != null || curUri == null || curVideoId == null) return;
++        resolving = true;
++        final String cur = curVideoId, next = nextVideoId;
++        final java.util.List<String> bases = candidateBases(a);
++        new Thread(() -> {
++            try {
++                okhttp3.OkHttpClient c = new okhttp3.OkHttpClient.Builder()
++                        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
++                        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build();
++                for (String base : bases) {
++                    if (!next.equals(nextVideoId)) return;
++                    JSONObject m = json(c, base + "/manifest.json");
++                    if (m == null || !hasStreams(m)) continue;
++                    JSONArray now = streams(c, base, cur);
++                    JSONObject mine = findMine(now);
++                    if (mine == null) {
++                        Log.d(TAG, "next episode: this stream not in " + m.optString("name"));
++                        continue;
++                    }
++                    JSONObject pick = pickNext(mine, streams(c, base, next));
++                    if (pick == null) {
++                        Log.d(TAG, "next episode: no matching stream in " + m.optString("name"));
++                        return;
++                    }
++                    if (next.equals(nextVideoId)) {
++                        nextStream = Uri.parse(pick.getString("url"));
++                        Log.d(TAG, "next episode: same source found in " + m.optString("name"));
++                    }
++                    return;
++                }
++                Log.d(TAG, "next episode: addon of this stream not found");
++            } catch (Exception e) {
++                Log.w(TAG, "next episode: " + e);
++            } finally {
++                resolving = false;
++            }
++        }).start();
++    }
++
++    /** The stream URL usually lives under the addon's own address (…/config/play/…): try its path prefixes, then titulky.txt. */
++    private static java.util.List<String> candidateBases(PlayerActivity a) {
++        java.util.List<String> out = new java.util.ArrayList<>();
++        Uri u = curUri;
++        if (u != null && u.getScheme() != null && u.getScheme().startsWith("http")) {
++            String root = u.getScheme() + "://" + u.getEncodedAuthority();
++            java.util.List<String> seg = u.getPathSegments();
++            StringBuilder b = new StringBuilder(root);
++            for (int i = 0; i < Math.min(seg.size() - 1, 4); i++) {
++                b.append('/').append(Uri.encode(seg.get(i)));
++                out.add(0, b.toString());   // longest first: the configured addon URL
++            }
++            out.add(root);
++        }
++        for (String s : TitulkyFetcher.readBases(a)) if (!out.contains(s)) out.add(s);
++        return out;
++    }
++
++    private static boolean hasStreams(JSONObject m) {
++        JSONArray r = m.optJSONArray("resources");
++        if (r == null) return false;
++        for (int i = 0; i < r.length(); i++) {
++            Object o = r.opt(i);
++            String n = o instanceof JSONObject ? ((JSONObject) o).optString("name") : String.valueOf(o);
++            if ("stream".equals(n)) return true;
++        }
++        return false;
++    }
++
++    private static JSONArray streams(okhttp3.OkHttpClient c, String base, String videoId) {
++        JSONObject o = json(c, base + "/stream/series/" + Uri.encode(videoId, ":") + ".json");
++        JSONArray a = o == null ? null : o.optJSONArray("streams");
++        return a == null ? new JSONArray() : a;
++    }
++
++    private static JSONObject json(okhttp3.OkHttpClient c, String url) {
++        try (okhttp3.Response r = c.newCall(new okhttp3.Request.Builder().url(url).header("User-Agent", "JustPlayerTitulky").build()).execute()) {
++            if (!r.isSuccessful() || r.body() == null) return null;
++            return new JSONObject(r.body().string());
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    private static String text(JSONObject st) {
++        JSONObject h = st.optJSONObject("behaviorHints");
++        return (st.optString("name") + " " + st.optString("title") + " " + st.optString("description") + " "
++                + (h == null ? "" : h.optString("filename"))).toLowerCase(Locale.ROOT);
++    }
++
++    /** The stream now playing: the same URL, else its file name in the stream's texts. */
++    private static JSONObject findMine(JSONArray list) {
++        String u = curUri.toString();
++        String path = curUri.getPath();
++        String fn = curFileName == null ? null : curFileName.toLowerCase(Locale.ROOT);
++        for (int i = 0; i < list.length(); i++) {
++            JSONObject st = list.optJSONObject(i);
++            if (st != null && u.equals(st.optString("url"))) return st;
++        }
++        for (int i = 0; i < list.length(); i++) {
++            JSONObject st = list.optJSONObject(i);
++            if (st == null || path == null) continue;
++            String p = Uri.parse(st.optString("url")).getPath();
++            if (path.equals(p)) return st;
++        }
++        if (fn != null && fn.length() > 8) for (int i = 0; i < list.length(); i++) {
++            JSONObject st = list.optJSONObject(i);
++            if (st != null && text(st).contains(fn)) return st;
++        }
++        return null;
++    }
++
++    private static final String[] TAGS = {"2160p", "4k", "1080p", "720p", "480p", "hdr", "dv", "dolby vision", "x265", "hevc", "x264",
++            "cz", "czech", "dabing", "sk", "en", "titulky", "web-dl", "webrip", "bluray", "remux", "atmos", "5.1", "2.0"};
++
++    /** Same bingeGroup if the addon sets it; otherwise the stream that shares the most quality/language tags (same resolution required). */
++    private static JSONObject pickNext(JSONObject mine, JSONArray list) {
++        JSONObject h = mine.optJSONObject("behaviorHints");
++        String group = h == null ? "" : h.optString("bingeGroup");
++        if (!group.isEmpty()) for (int i = 0; i < list.length(); i++) {
++            JSONObject st = list.optJSONObject(i);
++            JSONObject sh = st == null ? null : st.optJSONObject("behaviorHints");
++            if (sh != null && group.equals(sh.optString("bingeGroup")) && st.has("url")) return st;
++        }
++        String t = text(mine);
++        String res = t.contains("2160p") || t.contains("4k") ? "4k" : t.contains("1080p") ? "1080p" : t.contains("720p") ? "720p" : "";
++        JSONObject best = null;
++        int bestScore = -1;
++        for (int i = 0; i < list.length(); i++) {
++            JSONObject st = list.optJSONObject(i);
++            if (st == null || !st.has("url")) continue;
++            String o = text(st);
++            String r = o.contains("2160p") || o.contains("4k") ? "4k" : o.contains("1080p") ? "1080p" : o.contains("720p") ? "720p" : "";
++            if (!r.equals(res)) continue;
++            int score = 0;
++            for (String tag : TAGS) if (has(t, tag) == has(o, tag)) score++;
++            if (score > bestScore) {
++                best = st;
++                bestScore = score;
++            }
++        }
++        return bestScore >= TAGS.length - 3 ? best : null;
++    }
++
++    private static boolean has(String text, String tag) {
++        return java.util.regex.Pattern.compile("(?<![a-z0-9])" + java.util.regex.Pattern.quote(tag) + "(?![a-z0-9])").matcher(text).find();
++    }
++
++    static void openStremio(android.content.Context app, String uri) {
++        try {
++            app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage("com.stremio.one")
++                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++        } catch (Exception ex) {
++            Log.w(TAG, "next episode: " + ex);
++        }
 +    }
 +
 +    private static void show(PlayerActivity a) {
@@ -338,29 +555,36 @@ index 0000000..1fbb2b7
 +        return false;
 +    }
 +
-+    /** Opens Stremio on the next episode's sources and closes the player (which returns the position first). */
++    /**
++     * Plays the next episode: right here when the same source was found for it (like Stremio does), otherwise opens
++     * Stremio on its sources and closes the player (which returns the position first).
++     */
 +    static boolean go(PlayerActivity a) {
 +        if (!available()) return false;
 +        String uri = "stremio:///detail/series/" + Uri.encode(seriesId) + "/" + Uri.encode(nextVideoId);
-+        Log.d(TAG, "exit: next episode " + nextVideoId);
 +        hide();
 +        dismissed = true;
++        Uri stream = nextStream;
++        if (stream != null) {
++            Log.d(TAG, "next episode: " + nextVideoId + " from the same source");
++            fallbackUri = uri;
++            String ep = String.format(Locale.ROOT, "S%02dE%02d", nextSeason, nextEpisode);
++            String t = a.apiTitle;
++            String title = t == null ? null : (t.matches("(?is).*S\\d{1,2}\\s*E\\d{1,3}.*")
++                    ? t.replaceAll("(?i)S\\d{1,2}\\s*E\\d{1,3}", ep) : t + " " + ep);
++            a.playNext(stream, title);
++            return true;
++        }
++        Log.d(TAG, "exit: next episode " + nextVideoId + " (choose the source in Stremio)");
 +        // first give Stremio the result of this episode, then (a moment later) open the next one
 +        final android.content.Context app = a.getApplicationContext();
 +        a.finish();
-+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-+            try {
-+                app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage("com.stremio.one")
-+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-+            } catch (Exception ex) {
-+                Log.w(TAG, "next episode: " + ex);
-+            }
-+        }, 800);
++        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> openStremio(app, uri), 800);
 +        return true;
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..a81485b 100644
+index 97673c7..827886c 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -388,13 +612,15 @@ index 97673c7..a81485b 100644
          if (Build.VERSION.SDK_INT == 28 && Build.MANUFACTURER.equalsIgnoreCase("xiaomi") &&
                  (Build.DEVICE.equalsIgnoreCase("oneday") || Build.DEVICE.equalsIgnoreCase("once"))) {
              setContentView(R.layout.activity_player_textureview);
-@@ -308,12 +319,22 @@ public class PlayerActivity extends Activity {
+@@ -308,12 +319,24 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
 +                if (apiSubs.isEmpty() && Utils.isSupportedNetworkUri(uri)) {
 +                    Subs.reset();
 +                    NextEpisode.reset();
++                    StremioUi.audioDelayMs = 0;
++                    bingeSwitched = false;
 +                    sourceRetried = false;
 +                    Subs.attach(this);
 +                    new TitulkyFetcher(this, uri, apiTitle).start();
@@ -411,7 +637,7 @@ index 97673c7..a81485b 100644
                  }
              }
              focusPlay = true;
-@@ -329,6 +350,9 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +352,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -421,7 +647,7 @@ index 97673c7..a81485b 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +642,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +644,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -434,7 +660,7 @@ index 97673c7..a81485b 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +688,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +690,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -443,7 +669,7 @@ index 97673c7..a81485b 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -752,6 +780,12 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +782,12 @@ public class PlayerActivity extends Activity {
      public void onStop() {
          super.onStop();
          alive = false;
@@ -456,7 +682,7 @@ index 97673c7..a81485b 100644
          if (Build.VERSION.SDK_INT >= 31) {
              playerView.removeCallbacks(barsHider);
          }
-@@ -763,7 +797,8 @@ public class PlayerActivity extends Activity {
+@@ -763,30 +799,27 @@ public class PlayerActivity extends Activity {
      @Override
      public void onBackPressed() {
          restorePlayStateAllowed = false;
@@ -466,10 +692,10 @@ index 97673c7..a81485b 100644
      }
  
      @Override
-@@ -771,22 +806,17 @@ public class PlayerActivity extends Activity {
+     public void finish() {
          if (intentReturnResult) {
              Intent intent = new Intent("com.mxtech.intent.result.VIEW");
-             intent.putExtra(API_END_BY, playbackFinished ? "playback_completion" : "user");
+-            intent.putExtra(API_END_BY, playbackFinished ? "playback_completion" : "user");
 -            if (!playbackFinished) {
 -                if (player != null) {
 -                    long duration = player.getDuration();
@@ -484,21 +710,24 @@ index 97673c7..a81485b 100644
 -                        }
 -                    }
 -                }
+-            }
++            intent.putExtra(API_END_BY, playbackFinished || bingeSwitched ? "playback_completion" : "user");
 +            long pos = -1, dur = -1;
 +            if (player != null) {
 +                if (player.getDuration() != C.TIME_UNSET) dur = player.getDuration();
 +                if (player.isCurrentMediaItemSeekable() && player.getPlaybackState() != Player.STATE_IDLE) pos = player.getCurrentPosition();
-             }
++            }
 +            if (pos <= 0 && lastKnownPos > 0) pos = lastKnownPos;
 +            if (dur <= 0 && lastKnownDur > 0) dur = lastKnownDur;
 +            if (dur > 0) intent.putExtra(API_DURATION, (int) dur);
-+            if (!playbackFinished && pos >= 0) intent.putExtra(API_POSITION, (int) pos);
++            // after "další díl" played here, the position belongs to another episode than the one Stremio sent
++            if (!playbackFinished && !bingeSwitched && pos >= 0) intent.putExtra(API_POSITION, (int) pos);
              setResult(Activity.RESULT_OK, intent);
 +            android.util.Log.d("Titulky", "result: position=" + pos + " duration=" + dur + " finished=" + playbackFinished);
          }
  
          super.finish();
-@@ -805,7 +835,22 @@ public class PlayerActivity extends Activity {
+@@ -805,7 +838,24 @@ public class PlayerActivity extends Activity {
                  if (SubtitleUtils.isSubtitle(uri, type)) {
                      handleSubtitles(uri);
                  } else {
@@ -510,6 +739,8 @@ index 97673c7..a81485b 100644
 +                        mPrefs.setPersistent(false);
 +                        intentReturnResult = b.getBoolean(API_RETURN_RESULT);
 +                        playbackFinished = false;
++                        bingeSwitched = false;
++                        StremioUi.audioDelayMs = 0;
 +                        lastKnownPos = lastKnownDur = -1;
 +                        if (b.containsKey(API_TITLE)) apiTitle = b.getString(API_TITLE);
 +                    }
@@ -521,7 +752,7 @@ index 97673c7..a81485b 100644
                      searchSubtitles();
                  }
                  focusPlay = true;
-@@ -824,9 +869,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +874,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -536,7 +767,7 @@ index 97673c7..a81485b 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +918,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +923,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -576,7 +807,14 @@ index 97673c7..a81485b 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -587,14 +825,7 @@ index 97673c7..a81485b 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -610,7 +841,7 @@ index 97673c7..a81485b 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +980,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +985,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -619,7 +850,7 @@ index 97673c7..a81485b 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +993,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +998,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -633,7 +864,7 @@ index 97673c7..a81485b 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +1010,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1015,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -644,7 +875,21 @@ index 97673c7..a81485b 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1220,17 +1281,49 @@ public class PlayerActivity extends Activity {
+@@ -1179,6 +1245,13 @@ public class PlayerActivity extends Activity {
+     public void initializePlayer() {
+         boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
+         haveMedia = mPrefs.mediaUri != null;
++        // watchdog: a network source that hasn't started within a minute is treated as dead
++        readySinceStart = false;
++        final int gen = ++startGen;
++        if (haveMedia && isNetworkUri) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++            if (gen == startGen && !readySinceStart && player != null && !isFinishing() && player.getPlayWhenReady()
++                    && player.getPlaybackState() == Player.STATE_BUFFERING) sourceFailed(null);
++        }, 60_000);
+ 
+         if (player != null) {
+             player.removeListener(playerListener);
+@@ -1220,17 +1293,59 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -673,10 +918,20 @@ index 97673c7..a81485b 100644
 +                        // our dialogue boost works on 16-bit PCM, so no float output
 +                        // Decode Dolby/DTS here instead of passing it through to the projector, so the boost can
 +                        // work on it (the soundbar is Bluetooth: stereo PCM anyway)
-+                        return new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
++                        androidx.media3.exoplayer.audio.AudioSink sink = new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
 +                                .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
 +                                .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[]{new DialogBoost()})
 +                                .build();
++                        // "Posun zvuku": the player clock follows the audio position, so reporting it shifted by the
++                        // delay makes the picture run that much ahead (audio later) or behind (audio earlier).
++                        return new androidx.media3.exoplayer.audio.ForwardingAudioSink(sink) {
++                            @Override
++                            public long getCurrentPositionUs(boolean sourceEnded) {
++                                long p = super.getCurrentPositionUs(sourceEnded);
++                                if (p == androidx.media3.exoplayer.audio.AudioSink.CURRENT_POSITION_NOT_SET) return p;
++                                return Math.max(0, p + StremioUi.audioDelayMs * 1000L);
++                            }
++                        };
 +                    }
 +                }.setExtensionRendererMode(mPrefs.decoderPriority);
  
@@ -697,7 +952,7 @@ index 97673c7..a81485b 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1238,9 +1331,9 @@ public class PlayerActivity extends Activity {
+@@ -1238,9 +1353,9 @@ public class PlayerActivity extends Activity {
                  String userInfo = mPrefs.mediaUri.getUserInfo();
                  if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
@@ -709,7 +964,7 @@ index 97673c7..a81485b 100644
                  }
              }
          }
-@@ -1387,6 +1480,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1502,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -720,7 +975,7 @@ index 97673c7..a81485b 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1474,6 +1571,17 @@ public class PlayerActivity extends Activity {
+@@ -1474,6 +1593,17 @@ public class PlayerActivity extends Activity {
          @SuppressLint("SourceLockedOrientationActivity")
          @Override
          public void onPlaybackStateChanged(int state) {
@@ -738,7 +993,15 @@ index 97673c7..a81485b 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1576,7 +1684,7 @@ public class PlayerActivity extends Activity {
+@@ -1485,6 +1615,7 @@ public class PlayerActivity extends Activity {
+             setEndControlsVisible(haveMedia && (state == Player.STATE_ENDED || isNearEnd));
+ 
+             if (state == Player.STATE_READY) {
++                readySinceStart = true;
+                 frameRendered = true;
+ 
+                 if (videoLoading) {
+@@ -1576,7 +1707,7 @@ public class PlayerActivity extends Activity {
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
                  if (apiAccess) {
@@ -747,10 +1010,11 @@ index 97673c7..a81485b 100644
                  }
              }
          }
-@@ -1587,6 +1695,16 @@ public class PlayerActivity extends Activity {
+@@ -1587,7 +1718,17 @@ public class PlayerActivity extends Activity {
              if (error instanceof ExoPlaybackException) {
                  final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                  if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
+-                    releasePlayer(false);
 +                    // Some hosts (Webshare links) can't start in the middle of the file: retry from the start once
 +                    if (player != null && !sourceRetried && player.getCurrentPosition() > 1000) {
 +                        sourceRetried = true;
@@ -761,19 +1025,70 @@ index 97673c7..a81485b 100644
 +                        player.play();
 +                        return;
 +                    }
-                     releasePlayer(false);
++                    sourceFailed(error);
                      return;
                  }
-@@ -1599,6 +1717,8 @@ public class PlayerActivity extends Activity {
+                 if (controllerVisible && controllerVisibleFully) {
+@@ -1599,6 +1740,58 @@ public class PlayerActivity extends Activity {
          }
      }
  
 +    private static boolean sourceRetried;
++    /** Set once "další díl" was started inside this player (Stremio only knows about the first episode). */
++    static boolean bingeSwitched;
++    private int startGen;
++    private boolean readySinceStart;
++
++    /** The source can't be played (e.g. a dead Webshare "free" link that ends on a web page): say so and go back. */
++    void sourceFailed(PlaybackException error) {
++        String why;
++        int code = error == null ? -1 : error.errorCode;
++        if (code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
++            why = "Odkaz nevede na video (Webshare vrátil webovou stránku).";
++        else if (code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS || code == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
++            why = "Server soubor odmítl nebo už neexistuje.";
++        else if (code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
++            why = "Nepodařilo se připojit ke zdroji.";
++        else if (error == null)
++            why = "Zdroj se ani po minutě nezačal přehrávat.";
++        else
++            why = "Zdroj nejde přehrát (" + error.getErrorCodeName() + ").";
++        android.util.Log.d("Titulky", "source failed: " + (error == null ? "timeout" : error.getErrorCodeName() + " " + error.getCause()));
++        releasePlayer(false);
++        android.widget.Toast.makeText(this, why + "\nVyber prosím jiný zdroj.", android.widget.Toast.LENGTH_LONG).show();
++        final String fallback = bingeSwitched ? NextEpisode.fallbackUri : null;
++        final android.content.Context app = getApplicationContext();
++        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++            if (isFinishing()) return;
++            finish();
++            if (fallback != null) NextEpisode.openStremio(app, fallback);
++        }, 3500);
++    }
++
++    /** "Další díl" found the same source for the next episode: play it here, like Stremio's own binge-watching. */
++    void playNext(Uri uri, String title) {
++        android.util.Log.d("Titulky", "next episode: playing in the player");
++        bingeSwitched = true;
++        releasePlayer(false);
++        apiTitle = title;
++        mPrefs.updateMedia(this, uri, null);
++        mPrefs.updatePosition(0L);
++        playbackFinished = false;
++        lastKnownPos = lastKnownDur = -1;
++        StremioUi.audioDelayMs = 0;
++        Subs.reset();
++        NextEpisode.reset();
++        sourceRetried = false;
++        Subs.attach(this);
++        new TitulkyFetcher(this, uri, title).start();
++        focusPlay = true;
++        initializePlayer();
++    }
 +
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +1933,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2006,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -781,7 +1096,7 @@ index 97673c7..a81485b 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2091,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2164,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -791,10 +1106,10 @@ index 97673c7..a81485b 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..8899e09
+index 0000000..d411890
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,703 @@
+@@ -0,0 +1,733 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1433,8 +1748,10 @@ index 0000000..8899e09
 +            card.addView(none);
 +        }
 +        card.addView(SubsPanel.header(activity, "Nastavení"));
-+        TextView boost = SubsPanel.item(activity, "Zesílení dialogů", DialogBoost.NAMES[DialogBoost.level]
-+                + (DialogBoost.enabled ? " · OK = další úroveň" : " · OK = zapnout"), DialogBoost.enabled);
++        boolean flowing = System.currentTimeMillis() - DialogBoost.lastAudio < 3000;
++        TextView boost = SubsPanel.item(activity, "Zesílení dialogů: " + DialogBoost.NAMES[DialogBoost.level],
++                (flowing ? DialogBoost.status : "zvuk teď neběží přes přehrávač") + " · OK = další úroveň", DialogBoost.enabled);
++        boost.setMaxLines(3);
 +        boost.setOnClickListener(x -> {
 +            reopenFocus = 1;
 +            DialogBoost.setLevel((DialogBoost.level + 1) % DialogBoost.NAMES.length);
@@ -1443,6 +1760,25 @@ index 0000000..8899e09
 +            openAudio();
 +        });
 +        card.addView(boost);
++        TextView delay = SubsPanel.item(activity, "Posun zvuku: " + delayText(),
++                "← dříve · → později (po 50 ms) · OK = vynulovat", audioDelayMs != 0);
++        delay.setOnKeyListener((vv, kc, ev) -> {
++            if (kc != KeyEvent.KEYCODE_DPAD_LEFT && kc != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
++            if (ev.getAction() == KeyEvent.ACTION_DOWN) {
++                audioDelayMs = Math.max(-3000, Math.min(3000, audioDelayMs + (kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 50 : -50)));
++                reopenFocus = 3;
++                closeAudio();
++                openAudio();
++            }
++            return true;
++        });
++        delay.setOnClickListener(x -> {
++            audioDelayMs = 0;
++            reopenFocus = 3;
++            closeAudio();
++            openAudio();
++        });
++        card.addView(delay);
 +        TextView sleep = SubsPanel.item(activity, "Časovač vypnutí", sleepText(), sleepAt > 0);
 +        sleep.setOnClickListener(x -> {
 +            reopenFocus = 2;
@@ -1453,6 +1789,7 @@ index 0000000..8899e09
 +        card.addView(sleep);
 +        if (reopenFocus == 1) focus = boost;
 +        else if (reopenFocus == 2) focus = sleep;
++        else if (reopenFocus == 3) focus = delay;
 +        reopenFocus = 0;
 +        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 +        lp.setMargins(0, dp(56), dp(20), 0);
@@ -1461,6 +1798,14 @@ index 0000000..8899e09
 +        audioPanel = card;
 +        View f = focus != null ? focus : (card.getChildCount() > 1 ? card.getChildAt(1) : null);
 +        if (f != null) card.post(f::requestFocus);
++    }
++
++    /** "Posun zvuku" for the current film: + = audio later, - = audio earlier (read by the audio sink). */
++    static volatile int audioDelayMs = 0;
++
++    private static String delayText() {
++        if (audioDelayMs == 0) return "0 ms";
++        return (audioDelayMs > 0 ? "+" : "−") + Math.abs(audioDelayMs) + " ms (zvuk " + (audioDelayMs > 0 ? "později" : "dříve") + ")";
 +    }
 +
 +    private static int reopenFocus = 0;   // keeps the focus on the setting just changed when the panel is rebuilt
@@ -2918,10 +3263,10 @@ index 0000000..2386aa6
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..b6b1455
+index 0000000..3e8286c
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,463 @@
+@@ -0,0 +1,464 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -3076,6 +3421,7 @@ index 0000000..b6b1455
 +        String videoId = series && season > 0 ? id + ":" + season + ":" + episode : id;
 +        if (series && season > 0) {
 +            try {
++                NextEpisode.setCurrent(mediaUri, fileName);
 +                NextEpisode.find(get(client, "https://v3-cinemeta.strem.io/meta/series/" + id + ".json"), id, season, episode);
 +            } catch (Exception e) {
 +                Log.w(TAG, "next episode: " + e);
