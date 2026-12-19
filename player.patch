@@ -1131,10 +1131,10 @@ index 97673c7..a7f8c21 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..f0333ff
+index 0000000..79ea46f
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,775 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1428,7 +1428,13 @@ index 0000000..f0333ff
 +            case KeyEvent.KEYCODE_DPAD_CENTER:
 +            case KeyEvent.KEYCODE_ENTER:
 +            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-+                if (!down) {
++                // Like YouTube: hold OK while playing = 2x speed until released; a short press = pause/play.
++                if (down) {
++                    if (e.getRepeatCount() > 0 && !speedHeld && PlayerActivity.player != null
++                            && PlayerActivity.player.isPlaying()) startSpeedHold();
++                } else if (speedHeld) {
++                    endSpeedHold();
++                } else {
 +                    togglePlay();
 +                    show(playBtn);
 +                }
@@ -1445,6 +1451,39 @@ index 0000000..f0333ff
 +                return true;
 +        }
 +        return false;
++    }
++
++    private static boolean speedHeld;
++    private static float speedBefore = 1f;
++    private static android.widget.TextView speedBadge;
++
++    private static void startSpeedHold() {
++        speedHeld = true;
++        speedBefore = PlayerActivity.player.getPlaybackParameters().speed;
++        PlayerActivity.player.setPlaybackSpeed(2f);
++        if (speedBadge == null || speedBadge.getParent() != root) {
++            speedBadge = new android.widget.TextView(activity);
++            speedBadge.setText("2× ▶▶");
++            speedBadge.setTextColor(0xFFFFFFFF);
++            speedBadge.setTextSize(20);
++            speedBadge.setPadding(dp(16), dp(6), dp(16), dp(6));
++            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
++            bg.setColor(0x99000000);
++            bg.setCornerRadius(dp(20));
++            speedBadge.setBackground(bg);
++            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
++                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
++            lp.topMargin = dp(28);
++            root.addView(speedBadge, lp);
++        }
++        speedBadge.setVisibility(View.VISIBLE);
++        android.util.Log.d("Titulky", "speed hold: 2x");
++    }
++
++    private static void endSpeedHold() {
++        speedHeld = false;
++        if (PlayerActivity.player != null) PlayerActivity.player.setPlaybackSpeed(speedBefore);
++        if (speedBadge != null) speedBadge.setVisibility(View.GONE);
 +    }
 +
 +    static void onBack() {

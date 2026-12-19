@@ -757,7 +757,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..27ea923 100644
+index a7425a2..c151aa1 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -1218,9 +1218,8 @@ index a7425a2..27ea923 100644
 -        trendPicks = trending.cached(Trending.TRENDING);
 -        indiaPicks = trending.cached(Trending.INDIA);
 +        loadCatalogPicks();
-     }
- 
--    private List<Trending.Pick> picksFor(int t) { return t == 0 ? recentPicks : t == 1 ? trendPicks : indiaPicks; }
++    }
++
 +    /**
 +     * files/family_tabs.txt (the family TV): the tabs start with the kids' ones (Netflix, Czech for sure); the personal
 +     * tabs (Tipy, Rozkoukáno, Chci vidět, Zopakuj si) are left out.
@@ -1228,8 +1227,9 @@ index a7425a2..27ea923 100644
 +    private boolean familyTabs() {
 +        java.io.File d = getExternalFilesDir(null);
 +        return d != null && new java.io.File(d, "family_tabs.txt").exists();
-+    }
-+
+     }
+ 
+-    private List<Trending.Pick> picksFor(int t) { return t == 0 ? recentPicks : t == 1 ? trendPicks : indiaPicks; }
 +    /** The saved catalog picks, one list per tab (Continue's stays empty; empty when Stremio isn't installed). */
 +    private void loadCatalogPicks() {
 +        List<Trending.Pick> all = trending.cached();
@@ -2397,7 +2397,7 @@ index a7425a2..27ea923 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2650,50 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2650,109 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -2407,7 +2407,66 @@ index a7425a2..27ea923 100644
 +            SleepService.homeShown();
 +            root.removeCallbacks(stopStockHome);
 +            root.postDelayed(stopStockHome, 5000);
++            root.removeCallbacks(stopIdleStremio);
++            root.postDelayed(stopIdleStremio, STREMIO_IDLE_MS);
 +        }
++    }
++
++    /** Stremio (UI plus its streaming server) holds about 330 MB after use: end it once home has been in front a while. */
++    private static final long STREMIO_IDLE_MS = 15 * 60_000L;
++    private final Runnable stopIdleStremio = () -> {
++        if (!inFront || !hasWindowFocus()) return;
++        ActivityManager am = getSystemService(ActivityManager.class);
++        if (am == null) return;
++        long before = availableMb();
++        am.killBackgroundProcesses(Trending.STREMIO);
++        Log.i(TAG, "Stremio idle " + STREMIO_IDLE_MS / 60_000 + " min at home: ended it (" + before + " -> " + availableMb() + " MB free)");
++    };
++
++    /** Apps that may be ended before Stremio starts: our player and Stremio stay, so does everything without a TV icon. */
++    private static final java.util.Set<String> KEEP = new java.util.HashSet<>(java.util.Arrays.asList(
++            Trending.STREMIO, "com.brouken.player.titulky", "com.brouken.player"));
++
++    /**
++     * Stremio plus a 4K film need most of the 2 GB: before Stremio opens, end the apps left in the background
++     * (Netflix keeps a 100 MB service from boot, Play Store, file manager...). Only background processes are
++     * ended; nothing on screen and no system service.
++     */
++    private void freeForStremio() {
++        ActivityManager am = getSystemService(ActivityManager.class);
++        if (am == null) return;
++        new Thread(() -> {
++            long before = availableMb();
++            int n = 0;
++            for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
++                String p = ai.packageName;
++                if (p.equals(getPackageName()) || KEEP.contains(p)) continue;
++                boolean app = pm.getLeanbackLaunchIntentForPackage(p) != null || p.equals("com.android.vending")
++                        || (ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
++                if (!app) continue;
++                try { am.killBackgroundProcesses(p); n++; } catch (Exception ignored) { }
++            }
++            long freed = availableMb();
++            Log.i(TAG, "Before Stremio: ended background apps (" + n + " checked), " + before + " -> " + freed + " MB free");
++        }, "free-for-stremio").start();
++    }
++
++    /** Every way home opens something goes through here: free memory first when it is Stremio. */
++    @Override
++    public void startActivity(Intent intent, Bundle options) {
++        try {
++            String target = intent.getPackage();
++            if (target == null && intent.getComponent() != null) target = intent.getComponent().getPackageName();
++            if (target == null && intent.getData() != null && "stremio".equals(intent.getData().getScheme())) target = Trending.STREMIO;
++            if (target == null) {
++                android.content.pm.ResolveInfo ri = pm.resolveActivity(intent, 0);
++                if (ri != null && ri.activityInfo != null) target = ri.activityInfo.packageName;
++            }
++            if (Trending.STREMIO.equals(target)) freeForStremio();
++        } catch (Exception e) {
++            Log.w(TAG, "freeForStremio: " + e);
++        }
++        super.startActivity(intent, options);
      }
  
 +    /** True while the home screen is in front (SleepService then leaves the Home key's broadcast alone). */
