@@ -584,7 +584,7 @@ index 0000000..d62335e
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..24f67eb 100644
+index 97673c7..631887b 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -807,14 +807,7 @@ index 97673c7..24f67eb 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -825,7 +818,14 @@ index 97673c7..24f67eb 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -946,7 +946,7 @@ index 97673c7..24f67eb 100644
 +                // High-bitrate 4K REMUX over HTTP: wait for more data after a seek so playback does not stutter
 +                .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
 +                        .setBufferDurationsMs(30_000, 60_000, 10_000, 12_000)
-+                        .setTargetBufferBytes(150 * 1024 * 1024)
++                        .setTargetBufferBytes(bufferBytes())
 +                        .setPrioritizeTimeOverSizeThresholds(false)
 +                        .build());
  
@@ -1039,10 +1039,25 @@ index 97673c7..24f67eb 100644
                      return;
                  }
                  if (controllerVisible && controllerVisibleFully) {
-@@ -1599,6 +1750,58 @@ public class PlayerActivity extends Activity {
+@@ -1599,6 +1750,73 @@ public class PlayerActivity extends Activity {
          }
      }
  
++    /**
++     * The buffer lives in the Java heap. 150 MB helps 4K REMUX, but with Stremio and the launcher in memory the
++     * projector (2 GB) runs out and playback dies with "Unexpected runtime error". Take what the heap and the
++     * system can spare: at most 150 MB, at least 48 MB.
++     */
++    private long bufferBytes() {
++        long heapFree = Runtime.getRuntime().maxMemory() - (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
++        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
++        ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
++        long sys = mi.availMem / 2;
++        long b = Math.max(48L << 20, Math.min(150L << 20, Math.min(heapFree - (40L << 20), sys)));
++        android.util.Log.d("Titulky", "buffer: " + (b >> 20) + " MB (heap free " + (heapFree >> 20) + " MB, system free " + (mi.availMem >> 20) + " MB)");
++        return b;
++    }
++
 +    private static boolean sourceRetried;
 +    /** Set once "další díl" was started inside this player (Stremio only knows about the first episode). */
 +    static boolean bingeSwitched;
@@ -1098,7 +1113,7 @@ index 97673c7..24f67eb 100644
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +2016,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2031,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -1106,7 +1121,7 @@ index 97673c7..24f67eb 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2174,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2189,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
