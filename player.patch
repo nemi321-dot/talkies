@@ -584,7 +584,7 @@ index 0000000..d62335e
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..a7f8c21 100644
+index 97673c7..0dd24d5 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -204,6 +204,8 @@ public class PlayerActivity extends Activity {
@@ -918,7 +918,7 @@ index 97673c7..a7f8c21 100644
 +                        // our dialogue boost works on 16-bit PCM, so no float output
 +                        // Decode Dolby/DTS here instead of passing it through to the projector, so the boost can
 +                        // work on it (the soundbar is Bluetooth: stereo PCM anyway)
-+                        androidx.media3.exoplayer.audio.AudioSink sink = new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
++                        androidx.media3.exoplayer.audio.AudioSink sink = new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()  // no context: with one, Media3 1.12 ignores the capabilities below and passes Dolby through
 +                                .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
 +                                .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[]{new DialogBoost()})
 +                                .build();
