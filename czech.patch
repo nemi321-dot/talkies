@@ -757,7 +757,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..bcb214c 100644
+index a7425a2..10eff3f 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -2397,7 +2397,7 @@ index a7425a2..bcb214c 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2650,115 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2650,117 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -2498,6 +2498,8 @@ index a7425a2..bcb214c 100644
 +        // neither is being watched: end them. Only background processes can be ended, never the app on screen.
 +        stop.add(Trending.NETFLIX);
 +        stop.add("org.smarttube.stable");
++        // The player keeps its video buffer (~200 MB) after you leave it; its position is saved, so end it here.
++        stop.add("com.brouken.player.titulky");
 +        for (String p : stop) {
 +            try {
 +                am.killBackgroundProcesses(p);
