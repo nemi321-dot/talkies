@@ -757,7 +757,7 @@ index 1733623..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..d641c00 100644
+index a7425a2..bcb214c 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -2397,7 +2397,7 @@ index a7425a2..d641c00 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2650,114 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2650,115 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -2494,9 +2494,10 @@ index a7425a2..d641c00 100644
 +        if (am == null) return;
 +        java.util.List<String> stop = new java.util.ArrayList<>(java.util.Arrays.asList(
 +                "com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"));
-+        // Netflix starts itself at boot (a system app with a boot receiver adb may not disable) and holds ~100 MB:
-+        // end it right after boot; later it was opened by someone, so leave it warm.
-+        if (android.os.SystemClock.elapsedRealtime() < 10 * 60_000L) stop.add(Trending.NETFLIX);
++        // Netflix and SmartTube start themselves at boot and stay in memory (~100 + ~40 MB). Home is in front, so
++        // neither is being watched: end them. Only background processes can be ended, never the app on screen.
++        stop.add(Trending.NETFLIX);
++        stop.add("org.smarttube.stable");
 +        for (String p : stop) {
 +            try {
 +                am.killBackgroundProcesses(p);
