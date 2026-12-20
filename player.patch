@@ -229,10 +229,10 @@ index 0000000..946aa54
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..02cd4d4
+index 0000000..703a2a7
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,438 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -539,6 +539,22 @@ index 0000000..02cd4d4
 +            JSONObject sh = st == null ? null : st.optJSONObject("behaviorHints");
 +            if (sh != null && group.equals(sh.optString("bingeGroup")) && st.has("url")) return st;
 +        }
++        if (PlayerActivity.czDub) {
++            // Czech dub from Talkies: the next episode must be Czech too; the first Czech one at the same resolution,
++            // else any Czech one (no 3D / side by side).
++            JSONObject any = null;
++            String mineRes = group.split("\\|", -1).length > 2 ? group.split("\\|", -1)[2] : "";
++            for (int i = 0; i < list.length(); i++) {
++                JSONObject st = list.optJSONObject(i);
++                JSONObject sh = st == null ? null : st.optJSONObject("behaviorHints");
++                String[] g = (sh == null ? "" : sh.optString("bingeGroup")).split("\\|", -1);
++                if (st == null || !st.has("url") || g.length < 2 || !("," + g[1].toUpperCase(java.util.Locale.ROOT) + ",").contains(",CZ,")) continue;
++                if (has(text(st), "3d") || has(text(st), "sbs") || has(text(st), "h-sbs")) continue;
++                if (g.length > 2 && g[2].equals(mineRes)) return st;
++                if (any == null) any = st;
++            }
++            if (any != null) return any;
++        }
 +        String t = text(mine);
 +        String res = t.contains("2160p") || t.contains("4k") ? "4k" : t.contains("1080p") ? "1080p" : t.contains("720p") ? "720p" : "";
 +        JSONObject best = null;
@@ -641,9 +657,12 @@ index 0000000..02cd4d4
 +            String t = a.apiTitle;
 +            String title = t == null ? null : (t.matches("(?is).*S\\d{1,2}\\s*E\\d{1,3}.*")
 +                    ? t.replaceAll("(?i)S\\d{1,2}\\s*E\\d{1,3}", ep) : t + " " + ep);
++            if (PlayerActivity.czDub) PlayerActivity.imdbVideo = nextVideoId;
 +            a.playNext(stream, title);
 +            return true;
 +        }
++        // Czech dub from Talkies: never Stremio's choice of sources; the player just ends.
++        if (PlayerActivity.czDub) return false;
 +        Log.d(TAG, "exit: next episode " + nextVideoId + " (choose the source in Stremio)");
 +        // first give Stremio the result of this episode, then (a moment later) open the next one
 +        final android.content.Context app = a.getApplicationContext();
@@ -653,7 +672,7 @@ index 0000000..02cd4d4
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..f7e480f 100644
+index 97673c7..f02e8e8 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -183,6 +183,9 @@ public class PlayerActivity extends Activity {
@@ -666,7 +685,16 @@ index 97673c7..f7e480f 100644
  
      public static boolean restoreControllerTimeout = false;
      public static boolean shortControllerTimeout = false;
-@@ -204,6 +207,8 @@ public class PlayerActivity extends Activity {
+@@ -201,9 +204,17 @@ public class PlayerActivity extends Activity {
+     boolean apiAccess;
+     boolean apiAccessPartial;
+     String apiTitle;
++    /** Started from Talkies' kids' / documentary tabs: Czech dub for sure (Czech audio first, no subtitles). */
++    static volatile boolean czDub;
++    /** The next best Czech-dubbed streams from Talkies, tried in turn when one fails. */
++    static final java.util.ArrayList<String> czAlts = new java.util.ArrayList<>();
++    /** Talkies knows the video ("tt123" or "tt123:1:2"): no need to search for it by title. */
++    static volatile String imdbVideo;
      List<MediaItem.SubtitleConfiguration> apiSubs = new ArrayList<>();
      boolean intentReturnResult;
      boolean playbackFinished;
@@ -675,7 +703,7 @@ index 97673c7..f7e480f 100644
  
      DisplayManager displayManager;
      DisplayManager.DisplayListener displayListener;
-@@ -223,6 +228,15 @@ public class PlayerActivity extends Activity {
+@@ -223,6 +234,15 @@ public class PlayerActivity extends Activity {
          Utils.setOrientation(this, mPrefs.orientation);
  
          super.onCreate(savedInstanceState);
@@ -691,7 +719,19 @@ index 97673c7..f7e480f 100644
          if (Build.VERSION.SDK_INT == 28 && Build.MANUFACTURER.equalsIgnoreCase("xiaomi") &&
                  (Build.DEVICE.equalsIgnoreCase("oneday") || Build.DEVICE.equalsIgnoreCase("once"))) {
              setContentView(R.layout.activity_player_textureview);
-@@ -308,12 +322,27 @@ public class PlayerActivity extends Activity {
+@@ -279,6 +299,11 @@ public class PlayerActivity extends Activity {
+                         apiAccessPartial = true;
+                     }
+                     apiTitle = bundle.getString(API_TITLE);
++                    czDub = bundle.getBoolean("cz_dub", false);
++                    java.util.ArrayList<String> alts = bundle.getStringArrayList("cz_alts");
++                    if (alts != null) czAlts.addAll(alts);
++                    imdbVideo = bundle.getString("imdb_video");
++                    if (czDub) android.util.Log.d("Titulky", "start: Czech dub from Talkies, " + czAlts.size() + " spare streams, video " + imdbVideo);
+                 }
+ 
+                 mPrefs.updateMedia(this, uri, type);
+@@ -308,12 +333,28 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
@@ -699,6 +739,7 @@ index 97673c7..f7e480f 100644
 +                    Subs.reset();
 +                    NextEpisode.reset();
 +                    Tmdb.reset();
++                    if (czDub) Tmdb.nativeLang = "cs";
 +                    pausedAt = 0;
 +                    StremioUi.clearSleepAtEnd();
 +                    StremioUi.audioDelayMs = 0;
@@ -719,7 +760,7 @@ index 97673c7..f7e480f 100644
                  }
              }
              focusPlay = true;
-@@ -329,6 +358,9 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +370,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -729,7 +770,7 @@ index 97673c7..f7e480f 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +650,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +662,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -742,7 +783,7 @@ index 97673c7..f7e480f 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +696,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +708,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -751,7 +792,7 @@ index 97673c7..f7e480f 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -752,6 +788,12 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +800,12 @@ public class PlayerActivity extends Activity {
      public void onStop() {
          super.onStop();
          alive = false;
@@ -764,7 +805,7 @@ index 97673c7..f7e480f 100644
          if (Build.VERSION.SDK_INT >= 31) {
              playerView.removeCallbacks(barsHider);
          }
-@@ -763,30 +805,27 @@ public class PlayerActivity extends Activity {
+@@ -763,30 +817,27 @@ public class PlayerActivity extends Activity {
      @Override
      public void onBackPressed() {
          restorePlayStateAllowed = false;
@@ -809,7 +850,7 @@ index 97673c7..f7e480f 100644
          }
  
          super.finish();
-@@ -805,7 +844,24 @@ public class PlayerActivity extends Activity {
+@@ -805,7 +856,27 @@ public class PlayerActivity extends Activity {
                  if (SubtitleUtils.isSubtitle(uri, type)) {
                      handleSubtitles(uri);
                  } else {
@@ -825,6 +866,9 @@ index 97673c7..f7e480f 100644
 +                        StremioUi.audioDelayMs = 0;
 +                        lastKnownPos = lastKnownDur = -1;
 +                        if (b.containsKey(API_TITLE)) apiTitle = b.getString(API_TITLE);
++                        czDub = false;
++                        czAlts.clear();
++                        imdbVideo = null;
 +                    }
                      mPrefs.updateMedia(this, uri, type);
 +                    if (api) {
@@ -834,7 +878,7 @@ index 97673c7..f7e480f 100644
                      searchSubtitles();
                  }
                  focusPlay = true;
-@@ -824,9 +880,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +895,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -849,7 +893,7 @@ index 97673c7..f7e480f 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +929,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +944,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -889,7 +933,14 @@ index 97673c7..f7e480f 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -900,14 +951,7 @@ index 97673c7..f7e480f 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -923,7 +967,7 @@ index 97673c7..f7e480f 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +991,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +1006,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -932,7 +976,7 @@ index 97673c7..f7e480f 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +1004,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +1019,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -946,7 +990,7 @@ index 97673c7..f7e480f 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +1021,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1036,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -957,16 +1001,19 @@ index 97673c7..f7e480f 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1068,6 +1140,8 @@ public class PlayerActivity extends Activity {
+@@ -1068,6 +1155,11 @@ public class PlayerActivity extends Activity {
          apiAccess = false;
          apiAccessPartial = false;
          apiTitle = null;
++        czDub = false;
++        czAlts.clear();
++        imdbVideo = null;
 +        StremioUi.knownTitle = null;
 +        Resume.reset();
          apiSubs.clear();
          mPrefs.setPersistent(true);
      }
-@@ -1179,6 +1253,13 @@ public class PlayerActivity extends Activity {
+@@ -1179,6 +1271,13 @@ public class PlayerActivity extends Activity {
      public void initializePlayer() {
          boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
          haveMedia = mPrefs.mediaUri != null;
@@ -980,7 +1027,7 @@ index 97673c7..f7e480f 100644
  
          if (player != null) {
              player.removeListener(playerListener);
-@@ -1220,17 +1301,59 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1319,59 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -1043,7 +1090,7 @@ index 97673c7..f7e480f 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1238,9 +1361,9 @@ public class PlayerActivity extends Activity {
+@@ -1238,9 +1379,9 @@ public class PlayerActivity extends Activity {
                  String userInfo = mPrefs.mediaUri.getUserInfo();
                  if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
@@ -1055,7 +1102,7 @@ index 97673c7..f7e480f 100644
                  }
              }
          }
-@@ -1387,6 +1510,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1528,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -1066,7 +1113,7 @@ index 97673c7..f7e480f 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1427,6 +1554,12 @@ public class PlayerActivity extends Activity {
+@@ -1427,6 +1572,12 @@ public class PlayerActivity extends Activity {
      }
  
      private class PlayerListener implements Player.Listener {
@@ -1079,7 +1126,7 @@ index 97673c7..f7e480f 100644
          @Override
          public void onAudioSessionIdChanged(int audioSessionId) {
              try {
-@@ -1469,11 +1602,47 @@ public class PlayerActivity extends Activity {
+@@ -1469,11 +1620,47 @@ public class PlayerActivity extends Activity {
              if (!isPlaying) {
                  PlayerActivity.locked = false;
              }
@@ -1127,7 +1174,7 @@ index 97673c7..f7e480f 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1485,6 +1654,7 @@ public class PlayerActivity extends Activity {
+@@ -1485,6 +1672,7 @@ public class PlayerActivity extends Activity {
              setEndControlsVisible(haveMedia && (state == Player.STATE_ENDED || isNearEnd));
  
              if (state == Player.STATE_READY) {
@@ -1135,7 +1182,7 @@ index 97673c7..f7e480f 100644
                  frameRendered = true;
  
                  if (videoLoading) {
-@@ -1575,8 +1745,9 @@ public class PlayerActivity extends Activity {
+@@ -1575,8 +1763,9 @@ public class PlayerActivity extends Activity {
                  }
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
@@ -1146,7 +1193,7 @@ index 97673c7..f7e480f 100644
                  }
              }
          }
-@@ -1587,7 +1758,17 @@ public class PlayerActivity extends Activity {
+@@ -1587,7 +1776,17 @@ public class PlayerActivity extends Activity {
              if (error instanceof ExoPlaybackException) {
                  final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                  if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
@@ -1165,7 +1212,7 @@ index 97673c7..f7e480f 100644
                      return;
                  }
                  if (controllerVisible && controllerVisibleFully) {
-@@ -1599,6 +1780,77 @@ public class PlayerActivity extends Activity {
+@@ -1599,6 +1798,91 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -1205,6 +1252,18 @@ index 97673c7..f7e480f 100644
 +        else
 +            why = "Zdroj nejde přehrát (" + error.getErrorCodeName() + ").";
 +        android.util.Log.d("Titulky", "source failed: " + (error == null ? "timeout" : error.getErrorCodeName() + " " + error.getCause()));
++        if (czDub && !czAlts.isEmpty() && !bingeSwitched) {
++            // Talkies sent spare Czech streams: the next one, no questions.
++            Uri next = Uri.parse(czAlts.remove(0));
++            android.util.Log.d("Titulky", "source failed: trying the next Czech stream (" + czAlts.size() + " left)");
++            android.widget.Toast.makeText(this, "Tahle verze nejde, zkouším jinou českou…", android.widget.Toast.LENGTH_LONG).show();
++            releasePlayer(false);
++            sourceRetried = false;
++            mPrefs.updateMedia(this, next, null);
++            focusPlay = true;
++            initializePlayer();
++            return;
++        }
 +        releasePlayer(false);
 +        android.widget.Toast.makeText(this, why + "\nVyber prosím jiný zdroj.", android.widget.Toast.LENGTH_LONG).show();
 +        final String fallback = bingeSwitched ? NextEpisode.fallbackUri : null;
@@ -1223,6 +1282,7 @@ index 97673c7..f7e480f 100644
 +        releasePlayer(false);
 +        apiTitle = title;
 +        StremioUi.knownTitle = null;
++        czAlts.clear();
 +        Resume.reset();
 +        mPrefs.updateMedia(this, uri, null);
 +        mPrefs.updatePosition(0L);
@@ -1232,6 +1292,7 @@ index 97673c7..f7e480f 100644
 +        Subs.reset();
 +        NextEpisode.reset();
 +        Tmdb.reset();
++        if (czDub) Tmdb.nativeLang = "cs";
 +        pausedAt = 0;
 +        sourceRetried = false;
 +        Subs.attach(this);
@@ -1243,7 +1304,7 @@ index 97673c7..f7e480f 100644
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +2065,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2097,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -1251,7 +1312,7 @@ index 97673c7..f7e480f 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2223,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2255,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -1329,10 +1390,10 @@ index 0000000..8e5277d
 +}
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..764f3e7
+index 0000000..7b81459
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,811 @@
+@@ -0,0 +1,812 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1880,6 +1941,7 @@ index 0000000..764f3e7
 +
 +    /** Audio languages to prefer: the one picked by hand last time (any film or series), then English. */
 +    static String[] preferredAudio(Context c) {
++        if (PlayerActivity.czDub) return new String[]{"cs", "cze", "ces", "sk", "slk", "slo"};
 +        String l = Subs.prefs(c).getString("audioLang", null);
 +        if (l == null || l.isEmpty() || l.startsWith("en")) return new String[]{"en", "eng"};
 +        return new String[]{l, "en", "eng"};
@@ -3564,10 +3626,10 @@ index 0000000..2386aa6
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..e393fe5
+index 0000000..88f2736
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,485 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -3699,6 +3761,19 @@ index 0000000..e393fe5
 +            if (y.find()) year = y.group(1);
 +        }
 +
++        // Talkies already knows the video (Czech dub from its kids' / documentary tabs): no search by title.
++        String known = PlayerActivity.imdbVideo;
++        String[] knownParts = known == null ? null : known.split(":");
++        if (knownParts != null && knownParts[0].matches("tt\\d+")) {
++            if (knownParts.length == 3) {
++                season = Integer.parseInt(knownParts[1]);
++                episode = Integer.parseInt(knownParts[2]);
++                series = true;
++            } else {
++                series = false;
++            }
++        }
++
 +        String query = cleanTitle(name);
 +        if ((query == null || query.isEmpty()) && fileName != null) query = titleFromFileName(fileName);
 +        if (query == null || query.isEmpty()) {
@@ -3708,7 +3783,9 @@ index 0000000..e393fe5
 +        if (series) query = query.replaceAll("(?i)\\s*S\\d{1,2}\\s*E\\d{1,3}.*$", "").trim();
 +
 +        String type = series ? "series" : "movie";
-+        String[] found = findImdb(client, type, query, year);
++        String[] found = knownParts != null && knownParts[0].matches("tt\\d+")
++                ? new String[]{knownParts[0], (name != null ? name : query).replaceAll("\\s*·\\s*S\\d+E\\d+$", "")}
++                : findImdb(client, type, query, year);
 +        if (found == null && !series) {
 +            found = findImdb(client, "series", query, year);
 +            if (found != null) type = "series";
@@ -4040,10 +4117,10 @@ index 0000000..e393fe5
 +}
 diff --git a/app/src/main/java/com/brouken/player/Tmdb.java b/app/src/main/java/com/brouken/player/Tmdb.java
 new file mode 100644
-index 0000000..4ea7f25
+index 0000000..99d74ae
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Tmdb.java
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,208 @@
 +package com.brouken.player;
 +
 +import android.util.Log;
@@ -4084,6 +4161,8 @@ index 0000000..4ea7f25
 +
 +    /** "cs" / "sk" when the film or series was made in that language, else null. Per video. */
 +    static volatile String nativeLang;
++    /** True when the film itself is Czech / Slovak (not only a Czech dub). */
++    private static volatile boolean nativeOriginal;
 +    /** 1 = a scene after the credits, 2 = during them, 0 = none known. Per video. */
 +    static volatile int stinger;
 +    private static boolean stingerShown;
@@ -4093,6 +4172,7 @@ index 0000000..4ea7f25
 +
 +    static void reset() {
 +        nativeLang = null;
++        nativeOriginal = false;
 +        stinger = 0;
 +        stingerShown = false;
 +        hideCard();
@@ -4101,7 +4181,11 @@ index 0000000..4ea7f25
 +    /** Background thread, right after the IMDb id is known. */
 +    static void lookup(PlayerActivity a, OkHttpClient client, String imdbId, boolean series) {
 +        String key = key(a);
-+        if (key == null) return;
++        if (key == null) {
++            // Czech dub from Talkies needs no TMDB: Czech audio, subtitles off.
++            if (nativeLang != null) a.runOnUiThread(() -> applyNative(a));
++            return;
++        }
 +        try {
 +            JSONObject find = get(client, key, "/find/" + imdbId + "?external_source=imdb_id");
 +            JSONArray res = find.optJSONArray(series ? "tv_results" : "movie_results");
@@ -4126,8 +4210,10 @@ index 0000000..4ea7f25
 +            Log.d(TAG, "tmdb: " + imdbId + " lang=" + lang + " stinger=" + st);
 +            if (lang.equals("cs") || lang.equals("sk")) {
 +                nativeLang = lang;
-+                a.runOnUiThread(() -> applyNative(a));
++                nativeOriginal = true;
 +            }
++            // A Czech / Slovak film, or a Czech dub from Talkies (nativeLang set at the start).
++            if (nativeLang != null) a.runOnUiThread(() -> applyNative(a));
 +        } catch (Exception e) {
 +            Log.w(TAG, "tmdb: " + e.getMessage());
 +        }
@@ -4156,7 +4242,8 @@ index 0000000..4ea7f25
 +        if (nativeLang == null) return false;
 +        boolean forced = showForcedCzech();
 +        if (!forced) Subs.showNothing();
-+        Toast.makeText(a, (nativeLang.equals("sk") ? "Slovenský" : "Český") + " film – titulky vypnuté"
++        String what = PlayerActivity.czDub && !nativeOriginal ? "Český dabing" : (nativeLang.equals("sk") ? "Slovenský" : "Český") + " film";
++        Toast.makeText(a, what + " – titulky vypnuté"
 +                + (forced ? " (jen cizojazyčné pasáže)" : "") + (found > 0 ? "; zapneš je v panelu Titulky" : ""),
 +                Toast.LENGTH_LONG).show();
 +        return true;
