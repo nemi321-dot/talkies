@@ -229,10 +229,10 @@ index 0000000..946aa54
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..f3d32b6
+index 0000000..d18f61d
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,393 @@
+@@ -0,0 +1,407 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -352,6 +352,15 @@ index 0000000..f3d32b6
 +        resolving = true;
 +        final String cur = curVideoId, next = nextVideoId;
 +        final java.util.List<String> bases = candidateBases(a);
++        int h = 0;
++        try {
++            if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null)
++                h = PlayerActivity.player.getVideoFormat().height;
++        } catch (Exception ignored) {
++        }
++        // What we know of this stream without the addon: file name plus resolution from the picture itself.
++        final String guess = ((curFileName == null ? "" : curFileName) + " "
++                + (h >= 1600 ? "2160p" : h >= 900 ? "1080p" : h >= 600 ? "720p" : "")).toLowerCase(Locale.ROOT);
 +        new Thread(() -> {
 +            try {
 +                okhttp3.OkHttpClient c = new okhttp3.OkHttpClient.Builder()
@@ -363,11 +372,15 @@ index 0000000..f3d32b6
 +                    if (m == null || !hasStreams(m)) continue;
 +                    JSONArray now = streams(c, base, cur);
 +                    JSONObject mine = findMine(now);
++                    JSONArray nextList = streams(c, base, next);
 +                    if (mine == null) {
-+                        Log.d(TAG, "next episode: this stream not in " + m.optString("name"));
-+                        continue;
++                        Log.d(TAG, "next episode: this stream not in " + m.optString("name") + " (" + now.length()
++                                + " streams), " + nextList.length() + " for the next one");
++                        if (nextList.length() == 0) continue;
++                        // Any addon (Cineshare, Comet, …): no exact match, so take the closest stream by resolution and tags.
++                        mine = new JSONObject().put("title", guess);
 +                    }
-+                    JSONObject pick = pickNext(mine, streams(c, base, next));
++                    JSONObject pick = pickNext(mine, nextList);
 +                    if (pick == null) {
 +                        Log.d(TAG, "next episode: no matching stream in " + m.optString("name"));
 +                        return;
@@ -531,7 +544,8 @@ index 0000000..f3d32b6
 +                bestScore = score;
 +            }
 +        }
-+        return bestScore >= TAGS.length - 3 ? best : null;
++        boolean guessed = !mine.has("url");
++        return bestScore >= TAGS.length - (guessed ? 8 : 3) ? best : null;
 +    }
 +
 +    private static boolean has(String text, String tag) {
