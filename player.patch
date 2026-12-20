@@ -229,10 +229,10 @@ index 0000000..946aa54
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..c126f8b
+index 0000000..9b800fc
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,419 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -418,6 +418,13 @@ index 0000000..c126f8b
 +                out.add(0, b.toString());   // longest first: the configured addon URL
 +            }
 +            out.add(root);
++            // Some addons (Cineshare) keep their configuration in a query parameter (…/getUrl/x?token=<config>):
++            // their own address is then <root>/<config>. Try those first.
++            int at = 0;
++            for (String k : u.getQueryParameterNames()) {
++                String v = u.getQueryParameter(k);
++                if (v != null && v.length() >= 20) out.add(at++, root + "/" + v);
++            }
 +        }
 +        for (String s : TitulkyFetcher.readBases(a)) if (!out.contains(s)) out.add(s);
 +        return out;
