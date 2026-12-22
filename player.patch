@@ -2446,10 +2446,10 @@ index 0000000..7b81459
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..13850c3
+index 0000000..c661ee1
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,735 @@
+@@ -0,0 +1,768 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -2516,6 +2516,8 @@ index 0000000..13850c3
 +        /** From the titulky.com page of this file, when known: frame rate it was made for, release name. */
 +        volatile double fps;
 +        volatile String release;
++        /** Made for the very release that is playing (same group, e.g. NTb). */
++        volatile boolean sameRelease;
 +
 +        Track(String addon, String lang, int number, List<Line> lines) {
 +            this.addon = addon;
@@ -2658,7 +2660,7 @@ index 0000000..13850c3
 +        if (activity == null || videoId == null || off || current < 0 || current >= tracks.size()) return;
 +        String sig = signature(tracks.get(current));
 +        prefs(activity).edit()
-+                .putString("sync|" + videoId + "|" + sig, delayMs + "," + factorIndex + "," + (userAdjusted ? 1 : 0))
++                .putString("sync|" + videoId + "|" + sig, delayMs + "," + factorIndex + "," + (userAdjusted ? 1 : 0) + ",2")
 +                .putString("track|" + videoId, sig)
 +                .apply();
 +    }
@@ -2674,6 +2676,12 @@ index 0000000..13850c3
 +            int f = Integer.parseInt(p[1]);
 +            factorIndex = f >= 0 && f < FACTORS.length ? f : 0;
 +            userAdjusted = p.length > 2 && p[2].equals("1");
++            if (!userAdjusted && p.length < 4 && (delayMs != 0 || factorIndex != 0)) {
++                // found by the old, too trusting measurement: measure again
++                delayMs = 0;
++                factorIndex = 0;
++                return false;
++            }
 +            return true;
 +        } catch (Exception e) {
 +            return false;
@@ -2748,8 +2756,8 @@ index 0000000..13850c3
 +            lastState = st;
 +            int n = refCount();
 +            // once the timing fits, only re-check now and then (each check costs CPU on the main thread)
-+            int step = status.startsWith("Titulky sedí") || status.startsWith("Upraveno") ? 40 : 3;
-+            if (current >= 0 && n >= 15 && n >= analyzedAt + step) {
++            int step = n < 150 || candF >= 0 ? 6 : 20;
++            if (current >= 0 && n >= MIN_REF && n >= analyzedAt + step) {
 +                analyzedAt = n;
 +                analyze();
 +            }
@@ -2870,18 +2878,25 @@ index 0000000..13850c3
 +
 +    // ------------------------------------------------------------------ automatic sync
 +
-+    /** Finds the delay / frame-rate conversion that best lines our cue starts up with the embedded track's. */
++    /**
++     * Finds the delay / frame-rate conversion that best lines our cue starts up with the embedded track's, and uses
++     * it only when it can't be a coincidence. Over a range of +-10 minutes a handful of sentences always fits
++     * somewhere, so the number of matches alone proves nothing (that once moved correct subtitles by 61 s). The winner
++     * must stand out from the best fit found anywhere else, beat the present timing in both halves of what was
++     * heard so far, and hold in a second measurement. Tuned on real Czech / English subtitle pairs.
++     */
 +    static void analyze() {
 +        if (current < 0 || current >= tracks.size()) return;
 +        Track tr = tracks.get(current);
 +        long[] r = reference();
-+        if (r.length < 15 || tr.starts.length < 20) return;
++        int n = r.length;
++        if (n < MIN_REF || tr.starts.length < 20) return;
 +
-+        int bestF = 0;
-+        long bestD = 0;
-+        int bestScore = -1;
 +        int[] scores = new int[FACTORS.length];
++        int[] peaks = new int[FACTORS.length];
++        int[] noise = new int[FACTORS.length];
 +        long[] delays = new long[FACTORS.length];
++        int bestF = 0;
 +        for (int fi = 0; fi < FACTORS.length; fi++) {
 +            double f = FACTORS[fi];
 +            // histogram of differences (100 ms bins) between reference starts and mapped subtitle starts
@@ -2896,65 +2911,60 @@ index 0000000..13850c3
 +                    if (d > -6000 && d < 6000) hist[(int) d + 6000]++;
 +                }
 +            }
-+            long peak = 0;
-+            int peakCount = -1;
++            int peak = 0, peakCount = -1;
 +            for (int b = 1; b < hist.length - 1; b++) {
 +                int c = hist[b] + hist[b - 1] + hist[b + 1];
 +                if (c > peakCount) {
 +                    peakCount = c;
-+                    peak = b - 6000;
++                    peak = b;
 +                }
 +            }
-+            long d = refine(r, tr, f, peak * 100);
-+            int score = matches(r, tr, f, d);
-+            scores[fi] = score;
-+            delays[fi] = d;
-+            if (score > bestScore) {
-+                bestScore = score;
-+                bestF = fi;
-+                bestD = d;
++            // the best fit anywhere else = what pure chance gives with these two files
++            int other = 0;
++            for (int b = 1; b < hist.length - 1; b++) {
++                if (Math.abs(b - peak) > 15) other = Math.max(other, hist[b] + hist[b - 1] + hist[b + 1]);
 +            }
++            long d = refine(r, tr, f, (peak - 6000) * 100L);
++            scores[fi] = matches(r, tr, f, d);
++            delays[fi] = d;
++            peaks[fi] = peakCount;
++            noise[fi] = other;
++            if (scores[fi] > scores[bestF]) bestF = fi;
 +        }
 +        // The base is the plain shift, or the fps conversion titulky.com names for this file when it fits about as well
 +        // (23.976 vs 24 differ by only 3.6 s an hour, so the first minutes alone can't tell them apart).
-+        int base = 0;
 +        int prior = priorFactor(tr);
-+        if (prior > 0 && scores[prior] >= scores[0] - 1) base = prior;
++        int base = prior > 0 && scores[prior] >= scores[0] - 1 ? prior : 0;
 +        // any other frame rate must clearly beat the base, otherwise near-identical rates win by noise
-+        if (bestF != base && bestScore < scores[base] + Math.max(4, r.length / 12)) {
-+            bestF = base;
-+            bestD = delays[base];
-+            bestScore = scores[base];
-+        }
++        if (bestF != base && scores[bestF] < scores[base] + Math.max(4, n / 12)) bestF = base;
++        long bestD = delays[bestF];
++        int bestScore = scores[bestF];
 +        int nowScore = matches(r, tr, factor(), delayMs);
-+        double ratio = bestScore / (double) r.length;
-+        Log.d(TAG, "sync: ref=" + r.length + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore
-+                + " prior=" + (prior >= 0 ? FACTOR_LABELS[prior] : "?") + " src=" + (r.length == ref.size() ? "screen" : "ahead"));
-+        if (bestScore < 10 || ratio < 0.3) {
-+            status = "Měřím… (" + r.length + " vět)";
-+            return;
-+        }
-+        boolean differs = bestF != factorIndex || Math.abs(bestD - delayMs) > 200;
-+        if (!differs || bestScore <= nowScore + Math.max(5, r.length / 8)) {
-+            status = "Titulky sedí ✓";
++        double ratio = bestScore / (double) n;
++
++        // made for this very release at this frame rate: right as it is unless proven otherwise
++        boolean same = tr.sameRelease && (prior == 0 || prior == -1);
++        // how far the text would really move in the middle of what was heard so far
++        long mid = r[n / 2];
++        double moves = Math.abs((mid - bestD) / FACTORS[bestF] - (mid - delayMs) / factor());
++        boolean differs = bestF != factorIndex || moves >= (same ? 500 : 300);
++        boolean fast = !same && ratio >= 0.7 && peaks[bestF] >= 2 * noise[bestF] && bestScore >= nowScore + Math.max(8, n * 0.35);
++        boolean slow = n >= (same ? 60 : 30) && ratio >= 0.35 && peaks[bestF] >= 1.5 * noise[bestF]
++                && peaks[bestF] - noise[bestF] >= 6 && bestScore >= nowScore * 1.3 + 6;
++        boolean proven = differs && (fast || slow) && betterInBothHalves(r, tr, FACTORS[bestF], bestD);
++        Log.d(TAG, "sync: ref=" + n + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore
++                + " peak=" + peaks[bestF] + "/" + noise[bestF] + " same=" + same + " proven=" + proven
++                + " prior=" + (prior >= 0 ? FACTOR_LABELS[prior] : "?") + " src=" + (n == ref.size() ? "screen" : "ahead"));
++        if (!proven) {
++            candF = -1;
 +            sugFactor = -1;
-+            candF = -1;
++            status = nowScore >= n * 0.35 ? "Titulky sedí ✓" : "Měřím… (" + n + " vět), zatím beze změny";
 +            return;
 +        }
-+        if (restoredSync && !(ratio >= 0.5 && bestScore >= nowScore + Math.max(8, r.length / 4))) {
-+            // timing restored from an earlier session: only a clear, much better match may replace it
-+            Log.d(TAG, "sync: keeping restored timing (ratio=" + String.format(Locale.ROOT, "%.2f", ratio) + ")");
-+            status = "Titulky sedí ✓";
-+            candF = -1;
-+            return;
-+        }
-+        // only suggest what two measurements in a row agree on
-+        // a very clear result (most sentences match) needs no second look
-+        boolean clear = bestScore >= 12 && ratio >= 0.6;
-+        boolean stable = clear || (candF == bestF && Math.abs(candD - bestD) < 300);
++        boolean confirmed = candF == bestF && Math.abs(candD - bestD) < 300;
 +        candF = bestF;
 +        candD = bestD;
-+        if (!stable) {
++        if (!confirmed && !fast) {
 +            status = "Ověřuji návrh…";
 +            return;
 +        }
@@ -2967,10 +2977,33 @@ index 0000000..13850c3
 +        }
 +        String what = suggestionText();
 +        applySuggestion();
++        candF = -1;
 +        status = "Upraveno: " + what;
 +        if (activity != null) SubsPanel.showApplied(activity, what);
 +    }
 +
++    /** The new timing must win in the first and in the second half of the sentences, not just in one lucky spot. */
++    private static boolean betterInBothHalves(long[] r, Track tr, double f, long d) {
++        int h = r.length / 2;
++        for (long[] part : new long[][]{Arrays.copyOfRange(r, 0, h), Arrays.copyOfRange(r, h, r.length)}) {
++            int then = matches(part, tr, f, d);
++            if (then < matches(part, tr, factor(), delayMs) + Math.max(2, part.length * 0.12) || then < part.length * 0.33) return false;
++        }
++        return true;
++    }
++
++    /** Back to the subtitle file's own timing, and leave it there: nothing is changed automatically any more. */
++    static void resetTiming() {
++        delayMs = 0;
++        factorIndex = 0;
++        userAdjusted = true;
++        sugFactor = -1;
++        candF = -1;
++        status = "Původní časování";
++        refresh();
++    }
++
++    private static final int MIN_REF = 20;
 +    private static int candF = -1;
 +    private static final int[] HIST = new int[12001];
 +    private static long candD;
@@ -3187,10 +3220,10 @@ index 0000000..13850c3
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..b1e821a
+index 0000000..2dd45d6
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,473 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -3391,6 +3424,9 @@ index 0000000..b1e821a
 +                () -> Subs.FACTOR_LABELS[Subs.factorIndex],
 +                big -> { Subs.userAdjusted = true; Subs.factorIndex = (Subs.factorIndex + Subs.FACTORS.length - 1) % Subs.FACTORS.length; Subs.refresh(); },
 +                big -> { Subs.userAdjusted = true; Subs.factorIndex = (Subs.factorIndex + 1) % Subs.FACTORS.length; Subs.refresh(); });
++        TextView zero = item(a, "Vrátit na 0", null, false);
++        zero.setOnClickListener(x -> { Subs.resetTiming(); refresh(); });
++        col.addView(zero);
 +        stepper(a, col, "Velikost", () -> p.getInt("size", 100) + " %",
 +                big -> { p.edit().putInt("size", Math.max(50, p.getInt("size", 100) - 10)).apply(); Subs.applyStyle(a); },
 +                big -> { p.edit().putInt("size", Math.min(250, p.getInt("size", 100) + 10)).apply(); Subs.applyStyle(a); });
@@ -3864,10 +3900,10 @@ index 0000000..2386aa6
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..6aca843
+index 0000000..cde71ec
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,502 @@
+@@ -0,0 +1,511 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -4137,6 +4173,7 @@ index 0000000..6aca843
 +        for (Subs.Track t : sorted) if (t.lang.equals("cs") && !local.contains(t)) cs.add(t);
 +        List<Subs.Track> csSorted = new ArrayList<>(cs);
 +        java.util.Collections.sort(csSorted, (x, y) -> releaseScore(y.release, fn) - releaseScore(x.release, fn));
++        for (Subs.Track x : sorted) x.sameRelease = sameGroup(x.release, fn);
 +        for (int i = 0, j = 0; i < sorted.size(); i++) if (cs.contains(sorted.get(i))) sorted.set(i, csSorted.get(j++));
 +
 +        final String vid = videoId;
@@ -4349,6 +4386,14 @@ index 0000000..6aca843
 +        }
 +        tr.release = d[1];
 +        Log.d(TAG, "detail " + id + ": fps=" + d[0] + " release=" + d[1]);
++    }
++
++    /** The file name ends with its release group ("…H 265-NTb.mkv"); true when the subtitles name that group too. */
++    static boolean sameGroup(String release, String fileName) {
++        if (release == null || fileName == null) return false;
++        Matcher m = Pattern.compile("-([A-Za-z0-9]{2,20})(?:\\.[A-Za-z0-9]{2,4})?$").matcher(fileName.trim());
++        if (!m.find()) return false;
++        return Pattern.compile("(?i)(?<![a-z0-9])" + Pattern.quote(m.group(1)) + "(?![a-z0-9])").matcher(release).find();
 +    }
 +
 +    /** How well a subtitle's release name matches our file name: shared words, the group and resolution count most. */
