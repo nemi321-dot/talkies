@@ -1865,10 +1865,10 @@ index 0000000..8e5277d
 +}
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..7b81459
+index 0000000..28f5cf3
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,812 @@
+@@ -0,0 +1,813 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -2553,10 +2553,12 @@ index 0000000..7b81459
 +        if (PlayerActivity.player == null) return;
 +        setBarFocusable(false);
 +        LinearLayout card = new LinearLayout(activity);
-+        card.setOrientation(LinearLayout.VERTICAL);
++        card.setOrientation(LinearLayout.HORIZONTAL);
 +        card.setBackground(SubsPanel.round(PANEL_BG, dp(16)));
 +        card.setPadding(dp(14), dp(14), dp(14), dp(14));
-+        card.addView(SubsPanel.header(activity, "Jazyk zvuku"));
++        // side by side, so the settings are one press to the right however many languages there are
++        LinearLayout langs = SubsPanel.column(activity, card, "Jazyk zvuku", 1f);
++        LinearLayout settings = SubsPanel.column(activity, card, "Nastavení", 1.2f);
 +        View focus = null;
 +        for (Tracks.Group g : PlayerActivity.player.getCurrentTracks().getGroups()) {
 +            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
@@ -2576,16 +2578,15 @@ index 0000000..7b81459
 +                    if (!sel) PlayerActivity.player.seekTo(PlayerActivity.player.getCurrentPosition());
 +                    closeAudio();
 +                });
-+                card.addView(v);
++                langs.addView(v);
 +                if (sel) focus = v;
 +            }
 +        }
-+        if (card.getChildCount() == 1) {
++        if (langs.getChildCount() == 1) {
 +            TextView none = SubsPanel.item(activity, "Žádná zvuková stopa k výběru", null, false);
 +            none.setOnClickListener(x -> closeAudio());
-+            card.addView(none);
++            langs.addView(none);
 +        }
-+        card.addView(SubsPanel.header(activity, "Nastavení"));
 +        boolean flowing = System.currentTimeMillis() - DialogBoost.lastAudio < 3000;
 +        TextView boost = SubsPanel.item(activity, "Zesílení dialogů: " + DialogBoost.NAMES[DialogBoost.level],
 +                (flowing ? DialogBoost.status : "zvuk teď neběží přes přehrávač") + " · OK = další úroveň", DialogBoost.enabled);
@@ -2597,7 +2598,7 @@ index 0000000..7b81459
 +            closeAudio();
 +            openAudio();
 +        });
-+        card.addView(boost);
++        settings.addView(boost);
 +        TextView delay = SubsPanel.item(activity, "Posun zvuku: " + delayText(),
 +                "← dříve · → později (po 50 ms) · OK = vynulovat", audioDelayMs != 0);
 +        delay.setOnKeyListener((vv, kc, ev) -> {
@@ -2616,7 +2617,7 @@ index 0000000..7b81459
 +            closeAudio();
 +            openAudio();
 +        });
-+        card.addView(delay);
++        settings.addView(delay);
 +        TextView sleep = SubsPanel.item(activity, "Časovač vypnutí", sleepText(), sleepAt > 0);
 +        sleep.setOnClickListener(x -> {
 +            reopenFocus = 2;
@@ -2624,17 +2625,17 @@ index 0000000..7b81459
 +            closeAudio();
 +            openAudio();
 +        });
-+        card.addView(sleep);
++        settings.addView(sleep);
 +        if (reopenFocus == 1) focus = boost;
 +        else if (reopenFocus == 2) focus = sleep;
 +        else if (reopenFocus == 3) focus = delay;
 +        reopenFocus = 0;
-+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(520), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 +        lp.setMargins(0, dp(56), dp(20), 0);
 +        root.addView(card, lp);
 +        SubsPanel.shrink(card);
 +        audioPanel = card;
-+        View f = focus != null ? focus : (card.getChildCount() > 1 ? card.getChildAt(1) : null);
++        View f = focus != null ? focus : langs.getChildAt(1);
 +        if (f != null) card.post(f::requestFocus);
 +    }
 +
@@ -2683,10 +2684,10 @@ index 0000000..7b81459
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..8bd65dd
+index 0000000..7ce332b
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,786 @@
+@@ -0,0 +1,802 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -2778,6 +2779,9 @@ index 0000000..8bd65dd
 +    static String info = "";
 +    static String videoId = null;     // IMDb id (series: tt…:s:e) of the film, for remembering the sync
 +
++    /** Name of the video file: another version of the film needs another timing, so nothing carries over. */
++    static String videoFile = null;
++
 +    // reference cue start times (ms) from the hidden embedded subtitle track
 +    static final TreeSet<Long> ref = new TreeSet<>();
 +    static int analyzedAt = 0;
@@ -2839,6 +2843,7 @@ index 0000000..8bd65dd
 +        dismissedDelay = Long.MIN_VALUE;
 +        shownKey = null;
 +        videoId = null;
++        videoFile = null;
 +        restoredSync = false;
 +        userAdjusted = false;
 +        candF = -1;
@@ -2896,20 +2901,32 @@ index 0000000..8bd65dd
 +        return n + "_" + (n > 0 ? t.starts[0] : 0) + "_" + (n > 0 ? t.starts[n - 1] : 0);
 +    }
 +
-+    /** Remembers delay + fps for this film and subtitle file, and which file was on screen. */
++    /** What the timing is remembered for: the film in this very file (or, without a name, of this length). */
++    private static String videoKey() {
++        String f = videoFile;
++        if (f == null || f.isEmpty()) {
++            long dur = PlayerActivity.player == null ? 0 : PlayerActivity.player.getDuration();
++            if (dur <= 0) return null;
++            f = "length " + dur / 1000;
++        }
++        return videoId + "|" + Integer.toHexString(f.hashCode());
++    }
++
++    /** Remembers delay + fps for this video and subtitle file, and which file was on screen. */
 +    private static void saveSync() {
 +        if (activity == null || videoId == null || off || current < 0 || current >= tracks.size()) return;
-+        String sig = signature(tracks.get(current));
++        String sig = signature(tracks.get(current)), key = videoKey();
++        if (key == null) return;
 +        prefs(activity).edit()
-+                .putString("sync|" + videoId + "|" + sig, delayMs + "," + factorIndex + "," + (userAdjusted ? 1 : 0) + ",2")
-+                .putString("track|" + videoId, sig)
++                .putString("sync|" + key + "|" + sig, delayMs + "," + factorIndex + "," + (userAdjusted ? 1 : 0) + ",2")
++                .putString("track|" + key, sig)
 +                .apply();
 +    }
 +
 +    /** @return true when a remembered sync was loaded for track i. */
 +    private static boolean loadSync(int i) {
 +        if (activity == null || videoId == null || i < 0 || i >= tracks.size()) return false;
-+        String v = prefs(activity).getString("sync|" + videoId + "|" + signature(tracks.get(i)), null);
++        String v = prefs(activity).getString("sync|" + videoKey() + "|" + signature(tracks.get(i)), null);
 +        if (v == null) return false;
 +        try {
 +            String[] p = v.split(",");
@@ -2932,7 +2949,7 @@ index 0000000..8bd65dd
 +    /** Index of the subtitle file used last time for this film, or -1. */
 +    static int rememberedTrack() {
 +        if (activity == null || videoId == null) return -1;
-+        String sig = prefs(activity).getString("track|" + videoId, null);
++        String sig = prefs(activity).getString("track|" + videoKey(), null);
 +        if (sig == null) return -1;
 +        for (int i = 0; i < tracks.size(); i++) if (signature(tracks.get(i)).equals(sig)) return i;
 +        return -1;
@@ -3475,10 +3492,10 @@ index 0000000..8bd65dd
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsPanel.java b/app/src/main/java/com/brouken/player/SubsPanel.java
 new file mode 100644
-index 0000000..2dd45d6
+index 0000000..fbd6380
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsPanel.java
-@@ -0,0 +1,473 @@
+@@ -0,0 +1,492 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -3575,14 +3592,33 @@ index 0000000..2dd45d6
 +        StremioUi.panelClosed();
 +    }
 +
-+    private static LinearLayout column(Context a, LinearLayout parent, String title, float weight) {
++    static LinearLayout column(Context a, LinearLayout parent, String title, float weight) {
 +        LinearLayout col = new LinearLayout(a);
 +        col.setOrientation(LinearLayout.VERTICAL);
 +        col.addView(header(a, title));
 +        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
 +        lp.setMargins(dp(4), 0, dp(4), 0);
-+        parent.addView(col, lp);
++        Scroll scroll = new Scroll(a);
++        scroll.addView(col);
++        parent.addView(scroll, lp);
 +        return col;
++    }
++
++    /** A column that scrolls when it is longer than the screen (many languages). */
++    private static final class Scroll extends ScrollView {
++        Scroll(Context c) {
++            super(c);
++            setFocusable(false);
++            setVerticalScrollBarEnabled(false);
++        }
++
++        @Override
++        protected void onMeasure(int w, int h) {
++            // the panel starts about 56 dp below the top, has 14 dp padding and is drawn at 85 % (see shrink)
++            int max = (int) ((getResources().getDisplayMetrics().heightPixels - dp(56) - dp(12)) / 0.85f) - 2 * dp(14);
++            if (MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) max = Math.min(max, MeasureSpec.getSize(h));
++            super.onMeasure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
++        }
 +    }
 +
 +    static TextView header(Context a, String title) {
@@ -4163,10 +4199,10 @@ index 0000000..1c21462
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..1dfacc4
+index 0000000..0ba4c38
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,516 @@
+@@ -0,0 +1,517 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -4448,6 +4484,7 @@ index 0000000..1dfacc4
 +        final String info = found[1] + (series ? " S" + season + "E" + episode : (found[2] != null ? " (" + found[2] + ")" : ""));
 +        activity.runOnUiThread(() -> {
 +            Subs.videoId = vid;
++            Subs.videoFile = fn;
 +            apply(sorted, info, 0);
 +        });
 +    }
