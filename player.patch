@@ -305,6 +305,243 @@ index 0000000..946aa54
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/com/brouken/player/MkvIndex.java b/app/src/main/java/com/brouken/player/MkvIndex.java
+new file mode 100644
+index 0000000..4163807
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/MkvIndex.java
+@@ -0,0 +1,231 @@
++package com.brouken.player;
++
++import android.util.Log;
++
++import java.io.IOException;
++import java.io.InputStream;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.TreeSet;
++import java.util.concurrent.TimeUnit;
++
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.Response;
++
++/**
++ * Reads the times of all embedded subtitles of an MKV at once from the index at its end ("Cues"), about 1 MB at most
++ * instead of the whole film. With them the timing of our subtitles can be checked right at the start, against
++ * the whole film, rather than against the few sentences heard so far.
++ */
++final class MkvIndex {
++
++    private static final String TAG = "Titulky";
++    private static final int HEAD = 256 * 1024;
++    private static final int MAX_CUES = 12 * 1024 * 1024;
++
++    private static final class TrackInfo {
++        long number, type;
++        String codec = "", lang = "eng", name = "";
++        boolean forced;
++    }
++
++    private final OkHttpClient client = new OkHttpClient.Builder()
++            .connectTimeout(10, TimeUnit.SECONDS)
++            .readTimeout(15, TimeUnit.SECONDS)
++            .followRedirects(true)
++            .build();
++    private final String url;
++
++    private MkvIndex(String url) {
++        this.url = url;
++    }
++
++    /** Looks the index up in the background; the result goes to {@link SubsTap#full} unless another video has started. */
++    static void load(String url) {
++        if (url == null || !url.startsWith("http")) return;
++        final int generation = SubsTap.generation;
++        new Thread(() -> {
++            long t0 = System.currentTimeMillis();
++            try {
++                long[] times = new MkvIndex(url).read();
++                Log.d(TAG, "index: " + (times == null ? "no subtitle times" : times.length + " sentences") + " in "
++                        + (System.currentTimeMillis() - t0) + " ms");
++                if (times != null && generation == SubsTap.generation) SubsTap.full = times;
++            } catch (Exception e) {
++                // the message could contain the address
++                Log.d(TAG, "index: not available (" + e.getClass().getSimpleName() + ")");
++            }
++        }).start();
++    }
++
++    private byte[] range(long from, int length) throws IOException {
++        Request req = new Request.Builder().url(url).header("Range", "bytes=" + from + "-" + (from + length - 1)).build();
++        try (Response r = client.newCall(req).execute()) {
++            if (r.code() != 206 || r.body() == null) throw new IOException("no range");
++            InputStream in = r.body().byteStream();
++            byte[] b = new byte[length];
++            int off = 0;
++            while (off < length) {
++                int n = in.read(b, off, length - off);
++                if (n < 0) break;
++                off += n;
++            }
++            return off == length ? b : java.util.Arrays.copyOf(b, off);
++        }
++    }
++
++    // ---- EBML: every element is id, size, data
++
++    private byte[] d;
++    private int p;          // where the data of the element read last starts
++    private long id, size;
++
++    /** Reads the element header at pos. @return false at the end of the data. */
++    private boolean header(int pos, int end) {
++        if (pos >= end) return false;
++        int n = Integer.numberOfLeadingZeros(d[pos] & 0xff) - 24 + 1;
++        if (n > 4 || pos + n >= end) return false;
++        id = 0;
++        for (int i = 0; i < n; i++) id = id << 8 | (d[pos + i] & 0xff);
++        pos += n;
++        int m = Integer.numberOfLeadingZeros(d[pos] & 0xff) - 24 + 1;
++        if (m > 8 || pos + m > end) return false;
++        size = (d[pos] & 0xff) & ((1 << (8 - m)) - 1);
++        boolean unknown = size == (1 << (8 - m)) - 1;
++        for (int i = 1; i < m; i++) {
++            size = size << 8 | (d[pos + i] & 0xff);
++            unknown &= (d[pos + i] & 0xff) == 0xff;
++        }
++        if (unknown) size = Long.MAX_VALUE / 4;
++        p = pos + m;
++        return true;
++    }
++
++    private interface Visitor {
++        void on(long id, int from, int to);
++    }
++
++    /** Calls v for each complete element between from and to. */
++    private void each(int from, int to, Visitor v) {
++        int pos = from;
++        while (header(pos, to)) {
++            long next = p + size;
++            if (next > to) return;
++            v.on(id, p, (int) next);
++            pos = (int) next;
++        }
++    }
++
++    private long number(int from, int to) {
++        long v = 0;
++        for (int i = from; i < to; i++) v = v << 8 | (d[i] & 0xff);
++        return v;
++    }
++
++    private String text(int from, int to) {
++        return new String(d, from, to - from, java.nio.charset.StandardCharsets.UTF_8).replace("\0", "");
++    }
++
++    private long scale = 1_000_000;
++    private long tracksAt = -1, cuesAt = -1;
++    private final List<TrackInfo> tracks = new ArrayList<>();
++
++    private void readTracks(int from, int to) {
++        each(from, to, (i, a, b) -> {
++            if (i != 0xAE) return;
++            TrackInfo t = new TrackInfo();
++            each(a, b, (j, x, y) -> {
++                if (j == 0xD7) t.number = number(x, y);
++                else if (j == 0x83) t.type = number(x, y);
++                else if (j == 0x86) t.codec = text(x, y);
++                else if (j == 0x22B59C) t.lang = text(x, y);
++                else if (j == 0x536E) t.name = text(x, y);
++                else if (j == 0x55AA) t.forced = number(x, y) == 1;
++            });
++            tracks.add(t);
++        });
++    }
++
++    private long[] read() throws IOException {
++        d = range(0, HEAD);
++        if (!header(0, d.length) || id != 0x1A45DFA3L) return null;   // not an MKV
++        if (!header((int) (p + size), d.length) || id != 0x18538067L) return null;
++        final int segment = p;
++        each(segment, d.length, (i, a, b) -> {
++            if (i == 0x114D9B74L) {
++                each(a, b, (j, x, y) -> {
++                    if (j != 0x4DBB) return;
++                    long[] seek = {0, -1};
++                    each(x, y, (k, e, f) -> {
++                        if (k == 0x53AB) seek[0] = number(e, f);
++                        else if (k == 0x53AC) seek[1] = number(e, f);
++                    });
++                    if (seek[1] < 0) return;
++                    if (seek[0] == 0x1C53BB6BL) cuesAt = segment + seek[1];
++                    if (seek[0] == 0x1654AE6BL) tracksAt = segment + seek[1];
++                });
++            } else if (i == 0x1549A966L) {
++                each(a, b, (j, x, y) -> {
++                    if (j == 0x2AD7B1) scale = number(x, y);
++                });
++            } else if (i == 0x1654AE6BL) {
++                readTracks(a, b);
++            }
++        });
++        if (cuesAt < 0) return null;
++        if (tracks.isEmpty() && tracksAt >= 0) {
++            d = range(tracksAt, HEAD);
++            if (header(0, d.length) && id == 0x1654AE6BL) readTracks(p, (int) Math.min(d.length, p + size));
++        }
++        boolean any = false;
++        for (TrackInfo t : tracks) any |= t.type == 17;
++        if (!any) return null;
++
++        d = range(cuesAt, 16);
++        if (!header(0, d.length) || id != 0x1C53BB6BL || size > MAX_CUES) return null;
++        d = range(cuesAt + p, (int) size);
++        final Map<Long, TreeSet<Long>> times = new HashMap<>();
++        each(0, d.length, (i, a, b) -> {
++            if (i != 0xBB) return;
++            long[] time = {0};
++            each(a, b, (j, x, y) -> {
++                if (j == 0xB3) {
++                    time[0] = number(x, y) * scale / 1_000_000;
++                } else if (j == 0xB7) {
++                    each(x, y, (k, e, f) -> {
++                        if (k != 0xF7) return;
++                        long n = number(e, f);
++                        TreeSet<Long> set = times.get(n);
++                        if (set == null) times.put(n, set = new TreeSet<>());
++                        Long before = set.floor(time[0]);
++                        if (before == null || time[0] - before > 300) set.add(time[0]);
++                    });
++                }
++            });
++        });
++        d = null;
++
++        TreeSet<Long> best = null;
++        int bestScore = -1;
++        for (TrackInfo t : tracks) {
++            TreeSet<Long> set = times.get(t.number);
++            if (t.type != 17 || t.forced || t.name.toLowerCase(Locale.ROOT).contains("forced") || set == null
++                    || set.size() < Subs.WHOLE_FILM) continue;
++            // text rather than pictures (those also list the moments the text goes away), English rather than others
++            int score = (t.codec.startsWith("S_TEXT") ? 2 : 0) + (t.lang.startsWith("en") ? 1 : 0);
++            if (score > bestScore || (score == bestScore && set.size() > best.size())) {
++                bestScore = score;
++                best = set;
++            }
++        }
++        if (best == null) return null;
++        long[] out = new long[best.size()];
++        int k = 0;
++        for (Long v : best) out[k++] = v;
++        return out;
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
 index 0000000..99e9d36
@@ -2446,10 +2683,10 @@ index 0000000..7b81459
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..c661ee1
+index 0000000..8bd65dd
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,768 @@
+@@ -0,0 +1,786 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -2613,6 +2850,8 @@ index 0000000..c661ee1
 +
 +    /** Reference sentence start times: read ahead from the file while loading, or those shown on screen. */
 +    static long[] reference() {
++        long[] whole = SubsTap.full;
++        if (whole != null) return whole;
 +        SubsTap.Times t = SubsTap.best();
 +        java.util.Collection<Long> src = t != null && t.starts.size() >= ref.size() ? t.starts : ref;
 +        long[] r = new long[src.size()];
@@ -2625,6 +2864,8 @@ index 0000000..c661ee1
 +    }
 +
 +    static int refCount() {
++        long[] whole = SubsTap.full;
++        if (whole != null) return whole.length;
 +        SubsTap.Times t = SubsTap.best();
 +        return Math.max(ref.size(), t != null ? t.starts.size() : 0);
 +    }
@@ -2942,23 +3183,31 @@ index 0000000..c661ee1
 +        int nowScore = matches(r, tr, factor(), delayMs);
 +        double ratio = bestScore / (double) n;
 +
-+        // made for this very release at this frame rate: right as it is unless proven otherwise
++        // Made for this very release at this frame rate: right as it is unless it is off by seconds. A small difference
++        // then rather means that the embedded track itself runs early (seen: 0.65 s all through an episode).
 +        boolean same = tr.sameRelease && (prior == 0 || prior == -1);
 +        // how far the text would really move in the middle of what was heard so far
 +        long mid = r[n / 2];
 +        double moves = Math.abs((mid - bestD) / FACTORS[bestF] - (mid - delayMs) / factor());
-+        boolean differs = bestF != factorIndex || moves >= (same ? 500 : 300);
++        boolean differs = bestF != factorIndex || moves >= (same ? 2000 : 300);
 +        boolean fast = !same && ratio >= 0.7 && peaks[bestF] >= 2 * noise[bestF] && bestScore >= nowScore + Math.max(8, n * 0.35);
 +        boolean slow = n >= (same ? 60 : 30) && ratio >= 0.35 && peaks[bestF] >= 1.5 * noise[bestF]
 +                && peaks[bestF] - noise[bestF] >= 6 && bestScore >= nowScore * 1.3 + 6;
-+        boolean proven = differs && (fast || slow) && betterInBothHalves(r, tr, FACTORS[bestF], bestD);
++        // all sentences of the film known from its index: one look is enough
++        boolean whole = r == SubsTap.full && n >= WHOLE_FILM;
++        if (whole) {
++            fast = bestScore >= n * 0.25 && peaks[bestF] >= 1.5 * noise[bestF] && bestScore >= nowScore * 1.3 + 6;
++            slow = false;
++        }
++        boolean proven = differs && (fast || slow) && betterInBothHalves(r, tr, FACTORS[bestF], bestD, whole);
 +        Log.d(TAG, "sync: ref=" + n + " best f=" + FACTOR_LABELS[bestF] + " d=" + bestD + " score=" + bestScore + " now=" + nowScore
 +                + " peak=" + peaks[bestF] + "/" + noise[bestF] + " same=" + same + " proven=" + proven
-+                + " prior=" + (prior >= 0 ? FACTOR_LABELS[prior] : "?") + " src=" + (n == ref.size() ? "screen" : "ahead"));
++                + " prior=" + (prior >= 0 ? FACTOR_LABELS[prior] : "?") + " src=" + (whole ? "index" : n == ref.size() ? "screen" : "ahead"));
 +        if (!proven) {
 +            candF = -1;
 +            sugFactor = -1;
-+            status = nowScore >= n * 0.35 ? "Titulky sedí ✓" : "Měřím… (" + n + " vět), zatím beze změny";
++            if (nowScore >= n * 0.35 || (whole && !differs)) status = "Titulky sedí ✓";
++            else status = whole ? "Nejde spolehlivě porovnat, nechávám beze změny" : "Měřím… (" + n + " vět), zatím beze změny";
 +            return;
 +        }
 +        boolean confirmed = candF == bestF && Math.abs(candD - bestD) < 300;
@@ -2983,10 +3232,14 @@ index 0000000..c661ee1
 +    }
 +
 +    /** The new timing must win in the first and in the second half of the sentences, not just in one lucky spot. */
-+    private static boolean betterInBothHalves(long[] r, Track tr, double f, long d) {
++    private static boolean betterInBothHalves(long[] r, Track tr, double f, long d, boolean whole) {
 +        int h = r.length / 2;
 +        for (long[] part : new long[][]{Arrays.copyOfRange(r, 0, h), Arrays.copyOfRange(r, h, r.length)}) {
 +            int then = matches(part, tr, f, d);
++            if (whole) {
++                if (then < matches(part, tr, factor(), delayMs) + part.length * 0.05) return false;
++                continue;
++            }
 +            if (then < matches(part, tr, factor(), delayMs) + Math.max(2, part.length * 0.12) || then < part.length * 0.33) return false;
 +        }
 +        return true;
@@ -3004,6 +3257,8 @@ index 0000000..c661ee1
 +    }
 +
 +    private static final int MIN_REF = 20;
++    /** So many sentences at least when the times come from the file's index. */
++    static final int WHOLE_FILM = 100;
 +    private static int candF = -1;
 +    private static final int[] HIST = new int[12001];
 +    private static long candD;
@@ -3699,10 +3954,10 @@ index 0000000..2dd45d6
 +}
 diff --git a/app/src/main/java/com/brouken/player/SubsTap.java b/app/src/main/java/com/brouken/player/SubsTap.java
 new file mode 100644
-index 0000000..2386aa6
+index 0000000..1c21462
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/SubsTap.java
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,203 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -3750,7 +4005,15 @@ index 0000000..2386aa6
 +    static final Map<Integer, Times> tracks = new ConcurrentHashMap<>();
 +    private static final AtomicInteger nextKey = new AtomicInteger();
 +
++    /** Times of all sentences of the film from the file's index ({@link MkvIndex}), null when not known. */
++    @Nullable
++    static volatile long[] full;
++    /** Counts videos, so that a late answer for the previous one is not used. */
++    static volatile int generation;
++
 +    static void clear() {
++        generation++;
++        full = null;
 +        tracks.clear();
 +    }
 +
@@ -3900,10 +4163,10 @@ index 0000000..2386aa6
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..cde71ec
+index 0000000..1dfacc4
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,511 @@
+@@ -0,0 +1,516 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -3989,6 +4252,7 @@ index 0000000..cde71ec
 +            toast("Titulky: chybí soubor s doplňky (titulky.txt)");
 +            return;
 +        }
++        MkvIndex.load(mediaUri == null ? null : mediaUri.toString());
 +        new Thread(() -> {
 +            // At the start of a 4K film the stream takes all the bandwidth and these small requests can time out,
 +            // so try again a little later before giving up.
@@ -4174,6 +4438,10 @@ index 0000000..cde71ec
 +        List<Subs.Track> csSorted = new ArrayList<>(cs);
 +        java.util.Collections.sort(csSorted, (x, y) -> releaseScore(y.release, fn) - releaseScore(x.release, fn));
 +        for (Subs.Track x : sorted) x.sameRelease = sameGroup(x.release, fn);
++        // the other addon often has the same file, only without its details
++        for (Subs.Track x : sorted)
++            for (Subs.Track y : sorted)
++                if (y.sameRelease && Subs.signature(x).equals(Subs.signature(y))) x.sameRelease = true;
 +        for (int i = 0, j = 0; i < sorted.size(); i++) if (cs.contains(sorted.get(i))) sorted.set(i, csSorted.get(j++));
 +
 +        final String vid = videoId;
