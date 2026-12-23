@@ -41,6 +41,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #hwhy{position:absolute;right:46px;bottom:40px;width:500px;max-height:60%;overflow:hidden;font-size:21px;color:#dfe3ea;display:grid;gap:6px}
 #hwhy h4{margin:0 0 2px;font-size:19px;color:#ffd400;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 #hwhy div::before{content:"✓ ";color:#55c27f}
+#hwhy div.mfn::before{content:"– ";color:#ff9f5a}
 #hwhy .tag{font-style:italic;color:#f1e6c8}
 #hwhy .tag::before{content:"„";color:#ffd400}#hwhy .tag::after{content:"“"}
 /* keyboard (search) */
@@ -113,11 +114,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   addEventListener('keydown',e=>{last=e.key+'/'+e.keyCode;show()},true);addEventListener('error',e=>{last+=' ERR '+(e.message||'')+' @'+(e.lineno||'');show()});addEventListener('resize',()=>{fit();show()});fit();show();setInterval(show,3000)})();
 </script>
 
-<script src="data.js?v=1797988819"></script>
-<script src="ids.js?v=1797988819"></script>
+<script src="data.js?v=1797991494"></script>
+<script src="ids.js?v=1797991494"></script>
 <script>
 // art.js (backdrops + taglines): fetch, not <script src>, because raw.githubusercontent.com serves text/plain with nosniff
-(async function(){const n="art.js?v=1797988819";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
+(async function(){const n="art.js?v=1797991494";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
   window.TV_ART=JSON.parse(t.slice(14,t.lastIndexOf(";")));window.__artSrc=u.startsWith("http")?"raw":"local";if(window.__artOk)__artOk();break}catch(e){}}})();
 </script>
 <script>
@@ -205,6 +206,9 @@ const SECTIONS={
     const bl=shuffle(pool).slice(0,6).map(r=>fromRec(r,{kind:'blind'}));
     const bub=(EX.bubble||[]).filter(b=>avail(RID.get(b.id))).map(b=>fromId(b.id,{why:['🫧 Mimo bublinu: '+b.why.join(', ')]}));
     return [row('🙈 Slepý tip',bl,'OK odkryje, druhé OK pustí'),row('🎲 Náhodný výběr z tvých top tipů',shuffle(pool).slice(0,12).map(r=>fromRec(r))),row('🫧 Mimo bublinu',bub)]},
+  // moods from review profiles (tools/moods.py): best fit first, tip % breaks ties
+  nalada(){const M=window.MOODFIT||{moods:[],films:{}},ft=(r,k)=>((M.films[r.id]||{}).m||{})[k]||0;
+    return M.moods.map(([k,l,d])=>row(l,take(RECS.filter(r=>avail(r)&&ft(r,k)>0).sort((a,b)=>ft(b,k)-ft(a,k)||byP(a,b))),d+' · nejvhodnější první'))},
   novinky(){const L=RECS.filter(r=>r.news&&r.type!=='serial'&&!isDoc(r)&&P(r)>=25).sort(byP);
     return [row('🎬 V kinech',take(L.filter(r=>r.news==='kino'),60)),row('📺 Nově na VOD',take(L.filter(r=>r.news==='vod'),60))]},
   serialy(){const N=RECS.filter(r=>r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=25).sort(byP);
@@ -283,7 +287,7 @@ function ddMove(dir){const c=FCH[S.fi],n=c.opts().length,per=Math.ceil(n/(c.cols
   if(dir==='up'&&DD.i%per>0)DD.i--;else if(dir==='down'&&DD.i%per<per-1&&DD.i<n-1)DD.i++;else if(dir==='right'&&DD.i+per<n)DD.i+=per;else if(dir==='left'&&DD.i-per>=0)DD.i-=per;drawDd()}
 function ddOk(){const c=FCH[S.fi];F[c.k]=c.opts()[DD.i][0];store.set('tv2Filt',F);const k=S.sec;S.sec=null;openSec(k);S.zone='flt';drawFlt();markMenu()}
 /* ---------- menu ---------- */
-const MENU=[['tipy','🏠','Tipy'],['vyber','🎲','Vyber za mě'],['novinky','🆕','Novinky'],['serialy','📺','Seriály'],['rezie','🎬','Režiséři'],['herci','🎭','Herci'],['hledat','🔍','Hledat'],['profil','👤','Profil'],
+const MENU=[['tipy','🏠','Tipy'],...(window.MOODFIT?[['nalada','🌙','Nálada']]:[]),['vyber','🎲','Vyber za mě'],['novinky','🆕','Novinky'],['serialy','📺','Seriály'],['rezie','🎬','Režiséři'],['herci','🎭','Herci'],['hledat','🔍','Hledat'],['profil','👤','Profil'],
   null,['rady','🔔','Nové řady',1],['zopakuj','🔁','Zopakuj si',1],['rok','🎁','Rok '+((EX.year||{}).y||YEAR),1],['bond','🍸','Bondovky',1],['trefa','📈','Trefování',1]];
 if(toRate().length)MENU.push(['ohodnot','✍️','Ohodnoť',1]);
 const MI=MENU.filter(Boolean);
@@ -347,7 +351,8 @@ function drawHero(){const o=curItem();if(o===hLast)return;hLast=o;
     ${o.id&&window.TV_IDS&&!TV_IDS[o.id]?'<div class="warn">⚠ Není ve Stremiu – nepůjde přehrát</div>':''}${u.length?`<div class="warn">Nejdřív: ${esc(u.map(p=>p[0]+' ('+p[1]+')').join(', '))}</div>`:''}
     <div class="pl">${esc(plot)}</div>
     ${hide?'':`<div class="pp">${(r.d||[]).length?'<span>Režie</span> '+esc(r.d.slice(0,2).join(', ')):''}${(r.a||[]).length?' &nbsp;·&nbsp; <span>Hrají</span> '+esc(r.a.slice(0,3).join(', ')):''}</div>`}`;
-  const why=hide||o.dim?[]:reasons(o,r);const tag=hide?'':(art[1]||'');hwhy.innerHTML=(why.length?'<h4>Proč se ti bude líbit</h4>'+why.map(w=>`<div>${esc(w)}</div>`).join(''):'')+(tag?`<div class="tag">${esc(tag)}</div>`:'')}
+  const mf=hide||o.dim?null:((window.MOODFIT||{}).films||{})[o.id];const why=hide||o.dim||mf?[]:reasons(o,r);const tag=hide?'':(art[1]||'');
+  hwhy.innerHTML=(mf?`<h4>Proč ano</h4><div>${esc(mf.a)}</div><h4>Co ti může vadit</h4><div class="mfn">${esc(mf.n)}</div>`:'')+(why.length?'<h4>Proč se ti bude líbit</h4>'+why.map(w=>`<div>${esc(w)}</div>`).join(''):'')+(tag?`<div class="tag">${esc(tag)}</div>`:'')}
 // only reasons that say something specific; the generic genre/type ones are left out
 function reasons(o,r){const out=[];(o.why||[]).forEach(w=>{if(/Mimo bublinu/.test(w))out.push(w.replace(/^🫧 /,''))});
   for(const w of r.why||[]){if(/^(hraje|režie) /.test(w))out.push(w.replace(/^hraje /,'hraje tvůj oblíbený ').replace(/^režie /,'režie tvého oblíbeného '));else if(/^témata, která si vybíráš častěji: /.test(w))out.push('téma, které máš rád: '+w.split(': ')[1]);else if(/série, kterou máš rád/.test(w))out.push(w);else if(/podobným vkusem/.test(w)&&(r.enjoy||0)>=92)out.push('lidé s podobným vkusem ho hodnotí výrazně líp než průměr')}
@@ -424,7 +429,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- start ---------- */
 window.__artOk=()=>{hLast=null;hero()};
 restore();
-addEventListener('load',()=>setTimeout(async()=>{const v='1797988819';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
+addEventListener('load',()=>setTimeout(async()=>{const v='1797991494';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
   for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const PL=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';for(')));window.TV_PLOTS=PL;for(const x of RECS){const p=PL[x.id];if(p)x.plot=p}hLast=null;hero();break}catch(e){}}},400));
 })();
 </script>

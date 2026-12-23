@@ -81,6 +81,7 @@ main{padding-block:18px 60px}
 .people b{color:var(--text);font-weight:500}
 .plot{font-size:14px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .plot.open{-webkit-line-clamp:unset}
+.pn{font-size:13px;display:grid;gap:2px;padding:6px 9px;border-left:3px solid var(--line)}
 .seq{font-size:13px;border-radius:8px;padding:5px 9px;background:color-mix(in srgb,var(--warn) 13%,transparent)}
 .seq.ok{background:color-mix(in srgb,var(--good) 13%,transparent)}
 .seq a{text-decoration:none;font-weight:500}.seq a.no{color:var(--bad)}.seq a.ok{color:var(--good)}
@@ -442,7 +443,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1797988645"></script>
+<script src="data.js?v=1797991410"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -472,7 +473,7 @@ const MOODS = [
 ];
 const DOM = ['Česko','Československo','Slovensko'];
 const isDom = r => r.c.some(c=>DOM.includes(c));
-const TABS = [['tipy','Tipy'],['mimo','✨ Mimo tvůj styl'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🎬 Režiséři'],['herci','🎭 Herci'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
+const TABS = [['tipy','Tipy'],...(window.MOODFIT?[['nalada','🌙 Na co máš náladu']]:[]),['mimo','✨ Mimo tvůj styl'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🎬 Režiséři'],['herci','🎭 Herci'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
 function toRate(){let lp={};try{lp=JSON.parse(localStorage.getItem('tvPlayed')||'{}')}catch(e){}const now=Date.now();
   return RECS.filter(r=>r.mine==null&&r.spec!=='season'&&(r.sw||(lp[r.id]&&now-lp[r.id]>3*36e5))).sort((a,b)=>String(b.sw||'').localeCompare(String(a.sw||'')))}
 if(toRate().length)TABS.push(['ohodnot','✍️ Ohodnoť'])
@@ -554,6 +555,7 @@ function card(r){
       ${r.g.length?`<div class="genres">${r.g.map(g=>`<span class="g">${esc(g)}</span>`).join('')}</div>`:''}
       ${r.d.length||r.a.length?`<div class="people">${r.d.length?'<b>Režie</b> '+esc(r.d.join(', '))+' · ':''}${r.a.length?'<b>Hrají</b> '+esc(r.a.join(', ')):''}</div>`:''}
       ${r.plot?`<div class="plot" title="Klikni pro celý text">${esc(r.plot)}</div>`:''}
+      ${moodHtml(r)}
       ${seqHtml(r)}
       <div class="why">${whyHtml(r)}</div>
       <div class="actions">
@@ -674,7 +676,7 @@ function specList(kind){const q=st.q.toLowerCase();
   o.sort(kind==='rady'?(a,b)=>(a.future-b.future)||P(b)-P(a):st.sort==='y'?(a,b)=>a.y-b.y:byP);return o}
 
 /* ---------- views ---------- */
-const HEAD={profil:['Můj divácký profil','co a jak hodnotíš na ČSFD'],tipy:['Tipy pro tebe','filmy ve tvém stylu · tip = šance, že dáš 4–5★'],mimo:['Mimo tvůj styl, ale stojí za to','takové si běžně nevybíráš, ale podle odhadu by se ti líbily · tip = šance, že dáš 4–5★'],vecer:['Co dnes večer?','tři náhodné tipy z nejlepších'],
+const HEAD={nalada:['Na co máš dnes náladu?','podle vlastností, které AI vyčetla z recenzí na ČSFD'],profil:['Můj divácký profil','co a jak hodnotíš na ČSFD'],tipy:['Tipy pro tebe','filmy ve tvém stylu · tip = šance, že dáš 4–5★'],mimo:['Mimo tvůj styl, ale stojí za to','takové si běžně nevybíráš, ale podle odhadu by se ti líbily · tip = šance, že dáš 4–5★'],vecer:['Co dnes večer?','tři náhodné tipy z nejlepších'],
   novinky:['Novinky v kinech a na VOD','filmy s tipem 25 % a víc, které jsi neviděl'],serialy:['Seriály','nové seriály a tipy podle toho, co máš rád'],zopakuj:['Zopakuj si','5 náhodných zahraničních pecek, které máš za 4–5★'],rady:['Nové řady tvých seriálů','seriály, které máš za 4★ a víc'],
   ohodnot:['Ohodnoť, co jsi viděl','viděl jsi, ale na ČSFD chybí hodnocení'],bond:['Všechny bondovky','i ty, které už máš ohodnocené'],vyber:['Vyber za mě','zeptej se Clauda, rozhodni turnajem, nebo zkus slepý tip'],dvou:['Ve dvou','filmy, které by bavily tebe i někoho dalšího'],rok:['Tvůj filmový rok','co jsi letos viděl a jak jsi hodnotil'],sbirky:['Režiséři','filmografie oblíbených režisérů – co ti chybí'],herci:['Herci','filmy oblíbených herců v hlavních rolích – co ti chybí'],trefa:['Jak model trefuje','tipy, které jsi pak ohodnotil na ČSFD']};
 function renderTabs(){const t=$('#tabs');t.innerHTML='';TABS.forEach(([k,l])=>{const b=document.createElement('button');b.className='tab'+(st.tab===k?' on':'');b.textContent=l;b.onclick=()=>go(k);t.append(b)})}
@@ -689,6 +691,7 @@ function render(){
     let msg='Nic neodpovídá filtrům.';const q=st.q.toLowerCase();
     if(!list.length&&q){const out=RECS.filter(r=>matchQ(r,q));if(out.length){msg+=` <button class="btn" id="outside">Ukázat ${out.length} výsledků mimo filtry</button>`}}
     showList(list,msg);const ob=$('#outside');if(ob)ob.onclick=()=>showList(RECS.filter(r=>matchQ(r,q)).sort(byP),'');return}
+  if(st.tab==='nalada'){$('#sub').textContent=sub;renderMood();return}
   if(st.tab==='serialy'){$('#sub').textContent=sub;renderSeries();return}
   if(st.tab==='zopakuj'){$('#sub').textContent=sub;renderRewatch();return}
   if(st.tab==='novinky'){const p=$('#panel');p.innerHTML='<div class="row" style="margin-bottom:14px"></div>';[['all','Vše'],['kino','🎬 V kinech'],['vod','📺 Na VOD']].forEach(([k,l])=>{const c=chip(l,st.nsrc===k);c.onclick=()=>{st.nsrc=k;st.limit=60;render()};p.firstChild.append(c)})}
@@ -768,6 +771,14 @@ function renderRewatch(draw){const all=(window.REWATCH||[]).filter(r=>!RW.only5|
   [[false,'4–5★'],[true,'jen 5★']].forEach(([k,l])=>{const c=chip(l,RW.only5===k);c.onclick=()=>{RW.only5=k;renderRewatch(true)};p.querySelector('#rw5').append(c)});
   p.querySelector('#rwagain').onclick=()=>renderRewatch(true);
   const g=$('#grid');g.innerHTML='';RW.picks.forEach(r=>g.append(rcard(r)))}
+// moods from review profiles (tools/moods.py): best fit first, tip % breaks ties
+const MF=window.MOODFIT||{moods:[],films:{}};const mfit=(r,k)=>((MF.films[r.id]||{}).m||{})[k]||0;
+const moodList=k=>RECS.filter(r=>r.mine==null&&!seen.has(r.id)&&!r.sw&&fb[r.id]!==-1&&!isDoc(r)&&mfit(r,k)>0).sort((a,b)=>mfit(b,k)-mfit(a,k)||byP(a,b));
+const moodHtml=r=>{const f=MF.films[r.id];return f?`<div class="pn"><div><b>Proč ano:</b> ${esc(f.a)}</div><div><b>Co ti může vadit:</b> ${esc(f.n)}</div></div>`:''};
+let MK=null;
+function renderMood(){if(!MF.moods.some(m=>m[0]===MK))MK=(MF.moods[0]||[])[0];const m=MF.moods.find(x=>x[0]===MK);if(!m)return;const L=moodList(MK);
+  const p=$('#panel');p.innerHTML=`<div class="panel"><div class="row" id="mfk"></div><p class="note" style="margin:10px 0 0">${esc(m[2])} · seřazeno podle toho, jak dobře film náladě odpovídá · zatím ${Object.keys(MF.films).length} popsaných filmů</p></div>`;
+  MF.moods.forEach(x=>{const c=chip(x[1],x[0]===MK);c.onclick=()=>{MK=x[0];st.limit=60;renderMood()};p.querySelector('#mfk').append(c)});showList(L,'V téhle náladě teď nic není.')}
 const TN={len:0,mood:null,type:'film',old:false};
 function renderTonight(){
   const pool=RECS.filter(r=>r.mine==null&&r.spec!=='season'&&!seen.has(r.id)&&fb[r.id]!==-1&&isOwn(r)&&!isDoc(r)&&r.y>=(TN.old?1980:2000)&&(TN.type==='all'||r.type===TN.type)
@@ -791,7 +802,7 @@ function renderTrack(){const T=window.TRACK||{n:0,rows:[]};const p=$('#panel');
   const rows=T.rows.map(r=>{const e=estSt(r),d=r.actual-e;return `<tr><td>${esc(r.t)} (${r.y})</td><td>${r.pct} %</td><td>≈ ${num(e.toFixed(1))} ★</td><td><b>${num(r.actual)} ★</b></td><td>${(d>=0?'+':'')+num(d.toFixed(1))}</td><td>${Math.abs(d)<=0.5?'✓ trefa':d>0?'líbil se víc':'líbil se míň'}</td></tr>`}).join('');
   const hits=T.rows.filter(r=>Math.abs(r.actual-estSt(r))<=0.5).length;
   p.innerHTML=`<div class="panel"><p class="note" style="margin:0">${T.n} filmů · trefa u ${hits} z ${T.rows.length}${T.hit70!=null?` · z tipů 70 %+ jsi ${Math.round(T.hit70*100)} % dal 4–5 ★`:''}</p>
-   <p class="note" style="margin:6px 0 0">„Čekal jsem“ = odhad hvězdiček z modelu (stejné číslo, jaké vidíš v TV u filmů). Od 20 srovnání se podle tvých hodnocení sám doladí. Trefa = tvoje hodnocení se liší nejvýš o půl hvězdy.</p>
+   <p class="note" style="margin:6px 0 0">„Čekal jsem“ = odhad hvězdiček z modelu (stejné číslo, jaké vidíš v TV u filmů). Trefa = tvoje hodnocení se liší nejvýš o půl hvězdy.</p>
    <div class="tw"><table><thead><tr><th>Film</th><th>Tip</th><th>Čekal jsem</th><th>Ty</th><th>Rozdíl</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   if(document.documentElement.classList.contains('tv')){p.querySelector('.tw').remove();const g=$('#grid');T.rows.forEach(r=>{const e=estSt(r),ok=Math.abs(r.actual-e)<=0.5;const el=card({id:r.id,t:r.t,y:r.y,pct:r.pct,st:r.st,p:r.p});
     el.insertAdjacentHTML('beforeend',`<div class="tk">čekal ≈${num(e.toFixed(1))}★ · ty ${num(r.actual)}★ <b class="${ok?'':'no'}">${ok?'✓':'✗'}</b></div>`);g.append(el)})}}
@@ -1204,5 +1215,5 @@ if(TVM){
 }
 renderTabs();buildFilters();render();renderFresh();
 </script>
-<script>addEventListener("load",()=>setTimeout(async()=>{const v=1797988819;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
+<script>addEventListener("load",()=>setTimeout(async()=>{const v=1797991494;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
 </html>
