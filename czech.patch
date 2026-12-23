@@ -6394,7 +6394,7 @@ HcmV?d00001
 
 diff --git a/ws/build.gradle b/ws/build.gradle
 new file mode 100644
-index 0000000..a028402
+index 0000000..b0927ba
 --- /dev/null
 +++ b/ws/build.gradle
 @@ -0,0 +1,56 @@
@@ -6417,8 +6417,8 @@ index 0000000..a028402
 +        applicationId 'cz.zkouska.webshare'
 +        minSdk 30
 +        targetSdk 33     // from 34 on, a service started after boot must declare a type and is limited
-+        versionCode 2
-+        versionName '1.1'
++        versionCode 3
++        versionName '1.2'
 +    }
 +    buildTypes {
 +        release {
@@ -6456,10 +6456,10 @@ index 0000000..a028402
 +afterEvaluate { tasks.named('assembleRelease') { dependsOn 'checkWs' } }
 diff --git a/ws/mac/webshare_addon.py b/ws/mac/webshare_addon.py
 new file mode 100644
-index 0000000..0cf58b8
+index 0000000..66f941f
 --- /dev/null
 +++ b/ws/mac/webshare_addon.py
-@@ -0,0 +1,471 @@
+@@ -0,0 +1,481 @@
 +#!/usr/bin/env python3
 +"""
 +Webshare for Stremio, on this computer only (http://127.0.0.1:11580). The Mac twin of the Android app in ws/:
@@ -6538,6 +6538,11 @@ index 0000000..0cf58b8
 +    """By the name a German, Italian… dub, with neither Czech nor English mentioned."""
 +    t = set(tokens(name))
 +    return bool(t & FOREIGN) and not czech_name(name) and not t & {'en', 'eng', 'english'}
++
++
++def english_name(name):
++    s = re.sub(r'\b(en|eng|english)\s?(tit\w*|sub\w*)\b|\b(tit\w*|sub\w*)\s?(en|eng|english)\b', ' ', ' '.join(tokens(name)))
++    return bool(re.search(r'\b(en|eng|english)\b', s))
 +
 +
 +def name_level(name):
@@ -6780,23 +6785,28 @@ index 0000000..0cf58b8
 +    return hdr, src
 +
 +
++FLAG = {'CZ': '🇨🇿', 'EN': '🇬🇧', 'SK': '🇸🇰', 'DE': '🇩🇪', 'FR': '🇫🇷', 'ES': '🇪🇸', 'IT': '🇮🇹', 'PL': '🇵🇱', 'JA': '🇯🇵', 'KO': '🇰🇷', 'HU': '🇭🇺', 'PT': '🇵🇹'}
++
++
 +def sound(ch):
 +    return {6: '5.1', 8: '7.1', 2: 'stereo', 1: 'mono'}.get(ch, '')
 +
 +
 +def as_stream(x):
 +    hdr, src = tags(x['name'])
-+    langs = list(dict.fromkeys(a[0] for a in x['a'] if a[0])) or (['CZ'] if x['czech'] else [])
-+    others = ', '.join(('%s %s' % (l, sound(max(a[1] for a in x['a'] if a[0] == l)))).strip() for l in langs if l != 'CZ' and x['a'])
-+    if x['czech']:
-+        first = '🇨🇿 ČESKÝ DABING' + (' ' + sound(x['ch']) if x['ch'] else '') + (' (podle názvu)' if x['czech'] == 1 else '')
-+    else:
-+        first = '❌ bez českého dabingu' if langs else '❔ jazyk neuvedený'
++    langs = list(dict.fromkeys(a[0] for a in x['a'] if a[0]))
++    known, best = bool(langs), {l: max(a[1] for a in x['a'] if a[0] == l) for l in langs}
++    if not known:   # the file doesn't say: go by its name
++        langs = (['CZ'] if x['czech'] else []) + (['EN'] if english_name(x['name']) else [])
++    parts = [('%s %s %s' % (FLAG.get(l, '🏳️'), 'ČESKÝ DABING' if l == 'CZ' else l, sound(best.get(l, 0)))).strip() for l in sorted(langs, key=lambda l: {'CZ': 0, 'EN': 1, 'SK': 2}.get(l, 3))]
++    first = ' · '.join(parts) + ('' if known else ' (podle názvu)') if langs else '❔ jazyk neuvedený'
++    if langs and 'CZ' not in langs:
++        first += ' · ❌ bez češtiny' if known else ' · ❔ čeština neuvedená'
 +    minutes = x['s'] // 60
 +    facts = ['%.1f GB' % (x['size'] / 1e9)] + (['%d min' % minutes, '%d Mb/s' % round(x['size'] * 8 / 1e6 / x['s'])] if minutes else []) + [t for t in (src, x['c']) if t]
 +    safe = urllib.parse.quote(x['name'].replace('/', '_'))
 +    return {'name': 'Webshare\n%s%s' % (RES[x['level']], hdr),
-+            'title': '\n'.join([first + (' · ' + others if others else ''), ' · '.join(facts), x['name']]),
++            'title': '\n'.join([first, ' · '.join(facts), x['name']]),
 +            'url': '%s/play/%s/%s' % (BASE, x['ident'], safe),
 +            'behaviorHints': {'notWebReady': True, 'filename': x['name'], 'videoSize': x['size'],
 +                              'bingeGroup': 'Webshare|%s|%s|%s' % (','.join(langs), {4: '2160p', 3: '1080p', 2: '720p', 1: 'SD'}[x['level']], src)}}
@@ -6829,7 +6839,7 @@ index 0000000..0cf58b8
 +        return out
 +
 +
-+MANIFEST = {'id': 'cz.zkouska.webshare', 'version': '1.0.0', 'name': 'Webshare (můj)',
++MANIFEST = {'id': 'cz.zkouska.webshare', 'version': '1.1.0', 'name': 'Webshare (můj)',
 +            'description': 'Filmy a seriály z vlastního účtu Webshare. Běží přímo na tomhle zařízení.',
 +            'resources': [{'name': 'stream', 'types': ['movie', 'series'], 'idPrefixes': ['tt']}], 'types': ['movie', 'series'], 'catalogs': []}
 +
@@ -6978,10 +6988,10 @@ index 0000000..781ce4e
 +</manifest>
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Addon.java b/ws/src/main/java/cz/zkouska/webshare/Addon.java
 new file mode 100644
-index 0000000..33f3ac7
+index 0000000..588af24
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Addon.java
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,304 @@
 +package cz.zkouska.webshare;
 +
 +import android.content.Context;
@@ -7207,6 +7217,16 @@ index 0000000..33f3ac7
 +
 +    private static String sound(int ch) { return ch == 6 ? " 5.1" : ch == 8 ? " 7.1" : ch == 2 ? " stereo" : ch == 1 ? " mono" : ""; }
 +
++    private static final String[][] FLAGS = {{"CZ", "🇨🇿"}, {"EN", "🇬🇧"}, {"SK", "🇸🇰"}, {"DE", "🇩🇪"}, {"FR", "🇫🇷"}, {"ES", "🇪🇸"}, {"IT", "🇮🇹"},
++            {"PL", "🇵🇱"}, {"JA", "🇯🇵"}, {"KO", "🇰🇷"}, {"HU", "🇭🇺"}, {"PT", "🇵🇹"}};
++
++    private static String flag(String lang) {
++        for (String[] f : FLAGS) if (f[0].equals(lang)) return f[1];
++        return "🏳️";
++    }
++
++    private static int rank(String lang) { return lang.equals("CZ") ? 0 : lang.equals("EN") ? 1 : lang.equals("SK") ? 2 : 3; }
++
 +    private static JSONObject stream(Ws.Item x) throws JSONException {
 +        String s = " " + String.join(" ", Ws.tokens(x.name)) + " ", source = "";
 +        String hdr = s.matches(".* (dv|dovi|dolby vision) .*") ? " DV" : s.matches(".* (hdr|hdr10|uhdr|hdr10plus) .*") ? " HDR" : "";
@@ -7214,17 +7234,19 @@ index 0000000..33f3ac7
 +        Map<String, Integer> tracks = new LinkedHashMap<>();
 +        for (int i = 0; i < x.langs.size(); i++) if (!x.langs.get(i).isEmpty()) tracks.merge(x.langs.get(i), x.chans.get(i), Math::max);
 +        List<String> langs = new ArrayList<>(tracks.keySet());
-+        if (langs.isEmpty() && x.czech > 0) langs.add("CZ");
-+        String first = x.czech > 0 ? "🇨🇿 ČESKÝ DABING" + sound(x.channels) + (x.czech == 1 ? " (podle názvu)" : "")
-+                : langs.isEmpty() ? "❔ jazyk neuvedený" : "❌ bez českého dabingu";
-+        StringBuilder others = new StringBuilder();
-+        for (Map.Entry<String, Integer> t : tracks.entrySet()) if (!t.getKey().equals("CZ"))
-+            others.append(others.length() == 0 ? " · " : ", ").append(t.getKey()).append(sound(t.getValue()));
++        boolean known = !langs.isEmpty();
++        if (!known && x.czech > 0) langs.add("CZ");   // the file doesn't say: go by its name
++        if (!known && Ws.englishName(x.name)) langs.add("EN");
++        List<String> shown = new ArrayList<>(langs), parts = new ArrayList<>();
++        shown.sort((p, q) -> rank(p) - rank(q));
++        for (String l : shown) parts.add(flag(l) + " " + (l.equals("CZ") ? "ČESKÝ DABING" : l) + (known ? sound(tracks.get(l)) : ""));
++        String first = langs.isEmpty() ? "❔ jazyk neuvedený" : String.join(" · ", parts) + (known ? "" : " (podle názvu)")
++                + (langs.contains("CZ") ? "" : known ? " · ❌ bez češtiny" : " · ❔ čeština neuvedená");
 +        StringBuilder facts = new StringBuilder(String.format(Locale.ROOT, "%.1f GB", x.size / 1e9));
 +        if (x.seconds >= 60) facts.append(" · ").append(x.seconds / 60).append(" min · ").append(Math.round(x.size * 8 / 1e6 / x.seconds)).append(" Mb/s");
 +        if (!source.isEmpty()) facts.append(" · ").append(source);
 +        if (!x.codec.isEmpty()) facts.append(" · ").append(x.codec);
-+        return new JSONObject().put("name", "Webshare\n" + RES[x.level] + hdr).put("title", first + others + "\n" + facts + "\n" + x.name)
++        return new JSONObject().put("name", "Webshare\n" + RES[x.level] + hdr).put("title", first + "\n" + facts + "\n" + x.name)
 +                .put("url", BASE + "/play/" + x.ident + "/" + android.net.Uri.encode(x.name.replace('/', '_')))
 +                .put("behaviorHints", new JSONObject().put("notWebReady", true).put("filename", x.name).put("videoSize", x.size)
 +                        .put("bingeGroup", "Webshare|" + String.join(",", langs) + "|" + GROUP[x.level] + "|" + source));
@@ -7268,7 +7290,7 @@ index 0000000..33f3ac7
 +
 +    static String manifest() throws JSONException {
 +        JSONArray types = new JSONArray().put("movie").put("series");
-+        return new JSONObject().put("id", "cz.zkouska.webshare").put("version", "1.0.0").put("name", "Webshare (můj)")
++        return new JSONObject().put("id", "cz.zkouska.webshare").put("version", "1.1.0").put("name", "Webshare (můj)")
 +                .put("description", "Filmy a seriály z vlastního účtu Webshare. Běží přímo na tomhle zařízení.")
 +                .put("resources", new JSONArray().put(new JSONObject().put("name", "stream").put("types", types).put("idPrefixes", new JSONArray().put("tt"))))
 +                .put("types", types).put("catalogs", new JSONArray()).toString();
@@ -7577,10 +7599,10 @@ index 0000000..1ce9a42
 +}
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Ws.java b/ws/src/main/java/cz/zkouska/webshare/Ws.java
 new file mode 100644
-index 0000000..0bd1c8f
+index 0000000..6d19e61
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Ws.java
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,366 @@
 +package cz.zkouska.webshare;
 +
 +import org.w3c.dom.Element;
@@ -7891,6 +7913,12 @@ index 0000000..0bd1c8f
 +    static boolean foreignName(String name) {
 +        List<String> t = tokens(name);
 +        return !java.util.Collections.disjoint(t, FOREIGN) && !czechName(name) && java.util.Collections.disjoint(t, Arrays.asList("en", "eng", "english"));
++    }
++
++    static boolean englishName(String name) {
++        String s = String.join(" ", tokens(name))
++                .replaceAll("\\b(en|eng|english)\\s?(tit\\w*|sub\\w*)\\b|\\b(tit\\w*|sub\\w*)\\s?(en|eng|english)\\b", " ");
++        return Pattern.compile("\\b(en|eng|english)\\b").matcher(s).find();
 +    }
 +
 +    static int nameLevel(String name) {
@@ -8219,10 +8247,10 @@ HcmV?d00001
 
 diff --git a/ws/test/WsTest.java b/ws/test/WsTest.java
 new file mode 100644
-index 0000000..d087180
+index 0000000..b027101
 --- /dev/null
 +++ b/ws/test/WsTest.java
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +package cz.zkouska.webshare;
 +
 +import java.nio.file.Files;
@@ -8244,6 +8272,7 @@ index 0000000..d087180
 +                case "film": got = Ws.isFilm(name, t, a) ? 1 : 0; break;
 +                case "epis": got = Ws.isEpisode(name, t, a, b) ? 1 : 0; break;
 +                case "czna": got = Ws.czechName(name) ? 1 : 0; break;
++                case "engn": got = Ws.englishName(name) ? 1 : 0; break;
 +                case "forn": got = Ws.foreignName(name) ? 1 : 0; break;
 +                case "levl": got = Ws.nameLevel(name); break;
 +                default: got = Ws.md5crypt(t.get(0), t.get(1)).equals(name) ? 1 : 0;
@@ -8257,10 +8286,10 @@ index 0000000..d087180
 +}
 diff --git a/ws/test/cases.tsv b/ws/test/cases.tsv
 new file mode 100644
-index 0000000..e5eb3ab
+index 0000000..e8dd6dd
 --- /dev/null
 +++ b/ws/test/cases.tsv
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,36 @@
 +film	1	Kaskadér|The Fall Guy	2024	0	The Fall Guy.2024.CZ.2160p.DV.WebDL.kom.mkv
 +film	1	Kaskadér|The Fall Guy	2024	0	Kaskadér.The.Fall.Guy.2024.1080p.WEBrip.DD 5.1.CZdabing.mkv
 +film	0	Kaskadér|The Fall Guy	2024	0	The.Fall.Guy.2024.HDCAM.c1nem4.x264-SUNSCREEN.mkv
@@ -8295,12 +8324,14 @@ index 0000000..e5eb3ab
 +forn	1	-	0	0	Breaking.Bad.S05E16.German.Dubbed.DD51.DL.2160p.WebDL.x264-NIMA4K.mkv
 +forn	0	-	0	0	The Menu (2022) WEBRip 1080p x264 EAC3 ITA ENG SUB ITA ENG - Lullozzo.mkv
 +forn	0	-	0	0	Gladiátor 2000 CZ (7GB).mkv
++engn	1	-	0	0	Breaking Bad (2008) - S05E16 - Felina CZ EN 1080p (Artard).mkv
++engn	0	-	0	0	Friends.S02E03.eng.sub.mkv
 diff --git a/ws/test/check.py b/ws/test/check.py
 new file mode 100644
-index 0000000..0faa17f
+index 0000000..bb9d632
 --- /dev/null
 +++ b/ws/test/check.py
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,16 @@
 +import os, sys
 +sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mac'))
 +import webshare_addon as w
@@ -8310,6 +8341,7 @@ index 0000000..0faa17f
 +    t, a, b = t.split('|'), int(a), int(b)
 +    got = w.is_film(name, t, a) if k == 'film' else w.is_episode(name, t, a, b) if k == 'epis' else w.czech_name(name) if k == 'czna' \
 +        else w.foreign_name(name) if k == 'forn' \
++        else w.english_name(name) if k == 'engn' \
 +        else w.name_level(name) if k == 'levl' else w.md5crypt(t[0], t[1]) == name
 +    if int(got) != int(want):
 +        bad += 1
