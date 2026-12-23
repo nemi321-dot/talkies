@@ -431,7 +431,7 @@ html.tv{--tvbar:25.5vh}
       <div class="row" id="f-csfd"></div>
     </div>
     <div class="dsec"><h3>Další</h3>
-      <label class="range">Min. tip <input type="range" id="minp" min="10" max="90" step="1" value="40"><b id="minpv">40 %</b></label>
+      <label class="range">Min. tip <input type="range" id="minp" min="10" max="90" step="1" value="30"><b id="minpv">30 %</b></label>
       <label class="range">Min. hodnocení na ČSFD
         <select id="minn"><option value="0">vše</option><option value="500" selected>500+</option><option value="1000">1 000+</option><option value="3000">3 000+</option><option value="10000">10 000+</option></select></label>
       <label class="check"><input type="checkbox" id="noseq"> skrýt pokračování, kde jsem neviděl předchozí díl</label>
@@ -442,7 +442,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1797987959"></script>
+<script src="data.js?v=1797988645"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -476,7 +476,7 @@ const TABS = [['tipy','Tipy'],['mimo','✨ Mimo tvůj styl'],['vyber','🎲 Vybe
 function toRate(){let lp={};try{lp=JSON.parse(localStorage.getItem('tvPlayed')||'{}')}catch(e){}const now=Date.now();
   return RECS.filter(r=>r.mine==null&&r.spec!=='season'&&(r.sw||(lp[r.id]&&now-lp[r.id]>3*36e5))).sort((a,b)=>String(b.sw||'').localeCompare(String(a.sw||'')))}
 if(toRate().length)TABS.push(['ohodnot','✍️ Ohodnoť'])
-const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:'all', noseq:false, periods:new Set(), type:'film', genres:new Map(), q:'', sort:'pct', minp:40, minn:500, showseen:false, limit:60, ser:null, nsrc:'all', sorig:'usa'};
+const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:'all', noseq:false, periods:new Set(), type:'film', genres:new Map(), q:'', sort:'pct', minp:30, minn:500, showseen:false, limit:60, ser:null, nsrc:'all', sorig:'usa'};
 const HOSTED = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 let seen = new Set(store.get('seen',[]));
 let fb = store.get('fb',{});
@@ -604,7 +604,7 @@ function activeList(){const a=[];
   if(st.origin!=='all')a.push([{dom:'CZ / SK',usa:'USA',for:'Zahraniční'}[st.origin],()=>st.origin='all']);
   if(st.csfd!=='all')a.push([st.csfd==='red'?'ČSFD 70 %+':'ČSFD pod 70 %',()=>st.csfd='all']);
   [...st.genres].forEach(([g,v])=>a.push([(v===-1?'bez: ':'')+g,()=>st.genres.delete(g)]));
-  if(st.minp!==40)a.push(['tip '+st.minp+' %+',()=>{st.minp=40;$('#minp').value=40;$('#minpv').textContent='40 %'}]);
+  if(st.minp!==30)a.push(['tip '+st.minp+' %+',()=>{st.minp=30;$('#minp').value=30;$('#minpv').textContent='30 %'}]);
   if(st.minn!==500)a.push([st.minn?st.minn.toLocaleString('cs-CZ')+'+ hodnocení':'i málo hodnocené',()=>{st.minn=500;$('#minn').value='500'}]);
   if(st.noseq)a.push(['bez rozjetých sérií',()=>{st.noseq=false;$('#noseq').checked=false}]);
   if(st.ser)a.push(['série: '+st.serT,()=>st.ser=null]);
@@ -614,14 +614,14 @@ function renderActive(){const box=$('#active');box.innerHTML='';const a=st.tab==
   $('#fcount').hidden=!a.length;$('#fcount').textContent=a.length;
   a.forEach(([l,off])=>{const p=document.createElement('span');p.className='pill';p.innerHTML=esc(l)+'<button aria-label="Zrušit">×</button>';p.querySelector('button').onclick=()=>{off();upd()};box.append(p)});
   if(a.length>1){const c=document.createElement('button');c.className='clear';c.textContent='Vymazat vše';c.onclick=resetFilters;box.append(c)}}
-function resetFilters(){Object.assign(st,{ser:null,csfd:'all',noanim:false,docs:false,mood:null,origin:'all',noseq:false,type:'film',minp:40,minn:500,showseen:false});st.periods.clear();st.genres.clear();
-  $('#minp').value=40;$('#minpv').textContent='40 %';$('#minn').value='500';$('#noseq').checked=false;$('#showseen').checked=false;upd()}
+function resetFilters(){Object.assign(st,{ser:null,csfd:'all',noanim:false,docs:false,mood:null,origin:'all',noseq:false,type:'film',minp:30,minn:500,showseen:false});st.periods.clear();st.genres.clear();
+  $('#minp').value=30;$('#minpv').textContent='30 %';$('#minn').value='500';$('#noseq').checked=false;$('#showseen').checked=false;upd()}
 function upd(){st.limit=60;buildFilters();render()}
 function openF(o){$('#drawer').hidden=!o;$('#scrim').hidden=!o;if(o)$('#closef').focus()}
 
 /* ---------- lists ---------- */
 const matchQ=(r,q)=>!q||(r.t+' '+(r.ot||'')+' '+r.d.join(' ')+' '+r.a.join(' ')).toLowerCase().includes(q);
-function tipsList(){const q=st.q.toLowerCase();const minp=st.tab==='mimo'&&st.minp===40&&!q&&!st.ser?60:st.minp;   // outside my style: only strong tips by default
+function tipsList(){const q=st.q.toLowerCase();const minp=st.tab==='mimo'&&st.minp===30&&!q&&!st.ser?50:st.minp;   // outside my style: only strong tips by default
   const inc=[...st.genres].filter(x=>x[1]===1).map(x=>x[0]), exc=[...st.genres].filter(x=>x[1]===-1).map(x=>x[0]);
   const out=RECS.filter(r=>{
     if(r.mine!=null||r.y<1980||r.spec==='season') return false;
@@ -717,7 +717,7 @@ function renderSeries(){const q=st.q.toLowerCase(),p=$('#panel');
   const nw=RECS.filter(r=>r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=25&&r.mine==null&&matchQ(r,q)).sort(byP);
   const box=document.createElement('div');box.className='rows';
   if(nw.length){const sec=document.createElement('section');sec.innerHTML=`<div class="rowh"><h2>🆕 Nové seriály</h2><span>${nw.length} · letošní novinky na VOD s tipem 45 % a víc</span></div><div class="strip"></div>`;nw.forEach(r=>sec.querySelector('.strip').append(tile(r)));box.append(sec)}
-  const tips=RECS.filter(r=>r.type==='serial'&&r.spec!=='season'&&r.mine==null&&!r.news&&r.y>=2015&&!isDoc(r)&&!seen.has(r.id)&&P(r)>=40&&isOwn(r)&&(st.sorig==='all'||r.c.includes('USA'))&&matchQ(r,q)).sort(byP);
+  const tips=RECS.filter(r=>r.type==='serial'&&r.spec!=='season'&&r.mine==null&&!r.news&&r.y>=2015&&!isDoc(r)&&!seen.has(r.id)&&P(r)>=30&&isOwn(r)&&(st.sorig==='all'||r.c.includes('USA'))&&matchQ(r,q)).sort(byP);
   const hd=document.createElement('div');hd.innerHTML=`<div class="rowh" style="margin-top:4px"><h2>📺 Seriály pro tebe</h2><span>${tips.length} · od roku 2015, podle seriálů, které máš rád</span></div><div class="row" style="margin-bottom:14px"></div>`;
   [['usa','USA'],['all','Odkudkoli']].forEach(([k,l])=>{const c=chip(l,st.sorig===k);c.onclick=()=>{st.sorig=k;st.limit=60;render()};hd.querySelector('.row').append(c)});
   p.append(box,hd);showList(tips,'Nic tu není.')}
@@ -1204,5 +1204,5 @@ if(TVM){
 }
 renderTabs();buildFilters();render();renderFresh();
 </script>
-<script>addEventListener("load",()=>setTimeout(async()=>{const v=1797987996;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
+<script>addEventListener("load",()=>setTimeout(async()=>{const v=1797988819;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
 </html>

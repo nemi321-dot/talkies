@@ -113,11 +113,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   addEventListener('keydown',e=>{last=e.key+'/'+e.keyCode;show()},true);addEventListener('error',e=>{last+=' ERR '+(e.message||'')+' @'+(e.lineno||'');show()});addEventListener('resize',()=>{fit();show()});fit();show();setInterval(show,3000)})();
 </script>
 
-<script src="data.js?v=1797987996"></script>
-<script src="ids.js?v=1797987996"></script>
+<script src="data.js?v=1797988819"></script>
+<script src="ids.js?v=1797988819"></script>
 <script>
 // art.js (backdrops + taglines): fetch, not <script src>, because raw.githubusercontent.com serves text/plain with nosniff
-(async function(){const n="art.js?v=1797987996";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
+(async function(){const n="art.js?v=1797988819";for(const u of [n,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/"+n]){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();if(!t.startsWith("window.TV_ART="))continue;
   window.TV_ART=JSON.parse(t.slice(14,t.lastIndexOf(";")));window.__artSrc=u.startsWith("http")?"raw":"local";if(window.__artOk)__artOk();break}catch(e){}}})();
 </script>
 <script>
@@ -168,8 +168,8 @@ const fromId=(id,extra)=>{const r=recOf(id);return r.t?fromRec(r,extra):null};
 const LIGHT=['Komedie','Animovaný','Rodinný','Romantický','Dobrodružný'],TENSE=['Thriller','Krimi','Horor','Mysteriózní','Akční'];
 function dedupeSer(L){const s=new Set();return L.filter(r=>{if(!r.ser||r.spec==='bond')return true;if(s.has(r.ser))return false;s.add(r.ser);return true})}
 const YEAR=new Date().getFullYear();
-// blue (ČSFD 50–69 %) films rarely reach a 40 % tip, so that filter lowers the floor to 25 %
-const BASE=()=>dedupeSer(RECS.filter(r=>avail(r)&&r.y>=1980&&(r.n||0)>=500&&P(r)>=(F.cs==='blue'?25:40)).sort(byP));
+// blue (ČSFD 50–69 %) films rarely reach a 30 % tip, so that filter lowers the floor to 25 %
+const BASE=()=>dedupeSer(RECS.filter(r=>avail(r)&&r.y>=1980&&(r.n||0)>=500&&P(r)>=(F.cs==='blue'?25:30)).sort(byP));
 function row(title,items,sub){items=items.filter(Boolean);return items.length?{title,sub,items}:null}
 const take=(L,n=40)=>L.slice(0,n).map(r=>fromRec(r));
 // rows in Tipy: highest star estimate first (tip % breaks ties)
@@ -192,7 +192,7 @@ const SECTIONS={
     const cnt={};F.forEach(r=>(r.g||[]).forEach(g=>{if(!NONFIC.includes(g))cnt[g]=(cnt[g]||0)+1}));
     const GEN=Object.entries(cnt).filter(x=>x[1]>=25).sort((a,b)=>b[1]-a[1]).slice(0,10).map(x=>x[0]);
     const Ff=F.filter(r=>fOk(r));
-    const csOk=r=>fOk(r,true);const other=FA.filter(r=>!isOwn(r)&&P(r)>=60&&fOk(r));
+    const csOk=r=>fOk(r,true);const other=FA.filter(r=>!isOwn(r)&&P(r)>=50&&fOk(r));
     const blue=dedupeSer(RECS.filter(r=>avail(r)&&isOwn(r)&&r.type==='film'&&r.y>=1980&&(r.n||0)>=500&&r.r!=null&&r.r>=50&&r.r<70&&eOf(r)>=3&&csOk(r)).sort(byE));
     return [row('⭐ Top pro tebe',takeTop(Ff.filter(r=>r.y>=2000||F_on())),srt()),(blue.length>=15?row('🔵 Modré perly',takeTop(blue),'ČSFD je podceňuje, tobě by sedly · '+srt()):null),
       row('✨ Mimo tvůj styl, ale stojí za to',takeTop(other),'takové si běžně nevybíráš, ale nejspíš by se ti líbily · '+srt()),
@@ -208,7 +208,7 @@ const SECTIONS={
   novinky(){const L=RECS.filter(r=>r.news&&r.type!=='serial'&&!isDoc(r)&&P(r)>=25).sort(byP);
     return [row('🎬 V kinech',take(L.filter(r=>r.news==='kino'),60)),row('📺 Nově na VOD',take(L.filter(r=>r.news==='vod'),60))]},
   serialy(){const N=RECS.filter(r=>r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=25).sort(byP);
-    return [row('🆕 Nové seriály',take(N)),row('📺 Nové řady tvých seriálů',take(RECS.filter(r=>r.spec==='season').sort(byP))),row('⭐ Seriály pro tebe',take(BASE().filter(r=>r.type==='serial'&&isOwn(r)),60)),row('✨ Seriály mimo tvůj styl',take(BASE().filter(r=>r.type==='serial'&&!isOwn(r)&&P(r)>=60)))]},
+    return [row('🆕 Nové seriály',take(N)),row('📺 Nové řady tvých seriálů',take(RECS.filter(r=>r.spec==='season').sort(byP))),row('⭐ Seriály pro tebe',take(BASE().filter(r=>r.type==='serial'&&isOwn(r)),60)),row('✨ Seriály mimo tvůj styl',take(BASE().filter(r=>r.type==='serial'&&!isOwn(r)&&P(r)>=50)))]},
   rezie(){return colRows('d')},herci(){return colRows('a')},
   rady(){return [row('📺 Nové řady tvých seriálů',take(RECS.filter(r=>r.spec==='season').sort(byP),80))]},
   zopakuj(){const R=REW.filter(r=>r.s>=4);const fo=R.filter(r=>!(r.c||[]).some(c=>['Česko','Československo','Slovensko'].includes(c)));
@@ -424,7 +424,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- start ---------- */
 window.__artOk=()=>{hLast=null;hero()};
 restore();
-addEventListener('load',()=>setTimeout(async()=>{const v='1797987996';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
+addEventListener('load',()=>setTimeout(async()=>{const v='1797988819';const U=['plots.js?v='+v,'https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v='+v];
   for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const PL=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';for(')));window.TV_PLOTS=PL;for(const x of RECS){const p=PL[x.id];if(p)x.plot=p}hLast=null;hero();break}catch(e){}}},400));
 })();
 </script>
