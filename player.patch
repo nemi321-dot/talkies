@@ -1159,8 +1159,56 @@ index 0000000..f497b31
 +        return true;
 +    }
 +}
+diff --git a/app/src/main/java/com/brouken/player/P2pGuard.java b/app/src/main/java/com/brouken/player/P2pGuard.java
+new file mode 100644
+index 0000000..d52ac35
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/P2pGuard.java
+@@ -0,0 +1,42 @@
++package com.brouken.player;
++
++import android.net.Uri;
++import android.util.Log;
++
++/**
++ * No P2P, ever: a torrent reaches the player only through Stremio's local server
++ * (http://127.0.0.1:11470/&lt;info hash&gt;/&lt;file&gt;). Such a stream is refused and the server is told to drop the torrent.
++ * Real-Debrid and other direct links come from the internet, and the server's /proxy/ links have no info hash.
++ */
++class P2pGuard {
++    private static final String TAG = "Titulky";
++
++    /** The info hash when the address is a torrent on a Stremio server, otherwise null. */
++    static String infoHash(Uri uri) {
++        if (uri == null || uri.getHost() == null || uri.getPathSegments().isEmpty()) return null;
++        String host = uri.getHost();
++        int port = uri.getPort();
++        boolean server = host.equals("127.0.0.1") || host.equalsIgnoreCase("localhost") || port == 11470 || port == 12470;
++        String first = uri.getPathSegments().get(0);
++        return server && first.matches("[0-9a-fA-F]{40}|[A-Za-z2-7]{32}") ? first : null;
++    }
++
++    /** Stops the download. Asked again after a while: the server may still be adding the torrent. */
++    static void drop(Uri uri) {
++        final String url = uri.getScheme() + "://" + uri.getEncodedAuthority() + "/" + infoHash(uri) + "/remove";
++        new Thread(() -> {
++            for (int wait : new int[]{0, 2000, 5000}) {
++                try {
++                    Thread.sleep(wait);
++                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
++                    c.setConnectTimeout(3000);
++                    c.setReadTimeout(5000);
++                    Log.d(TAG, "p2p: torrent dropped, server says " + c.getResponseCode());
++                    c.disconnect();
++                } catch (Exception e) {
++                    Log.d(TAG, "p2p: drop failed: " + e.getClass().getSimpleName());
++                }
++            }
++        }).start();
++    }
++}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..9407700 100644
+index 97673c7..1f39f75 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -183,6 +183,9 @@ public class PlayerActivity extends Activity {
@@ -1207,7 +1255,15 @@ index 97673c7..9407700 100644
          if (Build.VERSION.SDK_INT == 28 && Build.MANUFACTURER.equalsIgnoreCase("xiaomi") &&
                  (Build.DEVICE.equalsIgnoreCase("oneday") || Build.DEVICE.equalsIgnoreCase("once"))) {
              setContentView(R.layout.activity_player_textureview);
-@@ -272,13 +292,20 @@ public class PlayerActivity extends Activity {
+@@ -249,6 +269,7 @@ public class PlayerActivity extends Activity {
+         }
+ 
+         final Intent launchIntent = getIntent();
++        if (refuseP2p(launchIntent.getData())) return;
+         final String action = launchIntent.getAction();
+         final String type = launchIntent.getType();
+ 
+@@ -272,13 +293,20 @@ public class PlayerActivity extends Activity {
                  Bundle bundle = launchIntent.getExtras();
                  if (bundle != null) {
                      apiAccess = bundle.containsKey(API_POSITION) || bundle.containsKey(API_RETURN_RESULT)
@@ -1229,7 +1285,7 @@ index 97673c7..9407700 100644
                  }
  
                  mPrefs.updateMedia(this, uri, type);
-@@ -308,12 +335,28 @@ public class PlayerActivity extends Activity {
+@@ -308,12 +336,28 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
@@ -1258,7 +1314,7 @@ index 97673c7..9407700 100644
                  }
              }
              focusPlay = true;
-@@ -329,6 +372,9 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +373,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -1268,7 +1324,7 @@ index 97673c7..9407700 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +664,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +665,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -1281,7 +1337,7 @@ index 97673c7..9407700 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +710,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +711,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -1290,7 +1346,7 @@ index 97673c7..9407700 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -752,6 +802,12 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +803,12 @@ public class PlayerActivity extends Activity {
      public void onStop() {
          super.onStop();
          alive = false;
@@ -1303,7 +1359,7 @@ index 97673c7..9407700 100644
          if (Build.VERSION.SDK_INT >= 31) {
              playerView.removeCallbacks(barsHider);
          }
-@@ -763,30 +819,27 @@ public class PlayerActivity extends Activity {
+@@ -763,35 +820,43 @@ public class PlayerActivity extends Activity {
      @Override
      public void onBackPressed() {
          restorePlayStateAllowed = false;
@@ -1348,7 +1404,28 @@ index 97673c7..9407700 100644
          }
  
          super.finish();
-@@ -805,7 +858,28 @@ public class PlayerActivity extends Activity {
+     }
+ 
++    /** A torrent stream: never played, back to Stremio's list of sources. */
++    private boolean refuseP2p(Uri uri) {
++        if (P2pGuard.infoHash(uri) == null) return false;
++        android.util.Log.d("Titulky", "p2p: refused");
++        android.widget.Toast.makeText(getApplicationContext(), "P2P stream zablokován.\nVyber prosím stream přes Real-Debrid.", android.widget.Toast.LENGTH_LONG).show();
++        P2pGuard.drop(uri);
++        intentReturnResult = false;  // no position of an earlier film for this one
++        finish();
++        return true;
++    }
++
+     @Override
+     protected void onNewIntent(Intent intent) {
+         super.onNewIntent(intent);
+@@ -801,11 +866,33 @@ public class PlayerActivity extends Activity {
+             final String type = intent.getType();
+             final Uri uri = intent.getData();
+ 
++            if (Intent.ACTION_VIEW.equals(action) && refuseP2p(uri)) return;
+             if (Intent.ACTION_VIEW.equals(action) && uri != null) {
                  if (SubtitleUtils.isSubtitle(uri, type)) {
                      handleSubtitles(uri);
                  } else {
@@ -1377,7 +1454,7 @@ index 97673c7..9407700 100644
                      searchSubtitles();
                  }
                  focusPlay = true;
-@@ -824,9 +898,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +911,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -1392,7 +1469,7 @@ index 97673c7..9407700 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +947,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +960,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -1432,14 +1509,7 @@ index 97673c7..9407700 100644
 +                        keySeekTarget = player.getCurrentPosition();
 +                        playerView.keySeekStart = keySeekTarget;
 +                        keySeekLastStep = 0;
-                     }
--                    long seekTo = pos + 10_000;
--                    long seekMax = player.getDuration();
--                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
--                        seekTo = seekMax;
--                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
--                    player.seekTo(seekTo);
--                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
++                    }
 +                    // tap = 10 s; holding speeds up: 10 s, then 30 s, then 1 min steps
 +                    if (event.getRepeatCount() == 0 || now - keySeekLastStep >= 250) {
 +                        final long held = now - event.getDownTime();
@@ -1450,7 +1520,14 @@ index 97673c7..9407700 100644
 +                        if (max != C.TIME_UNSET && target > max - 1000) target = Math.max(0, max - 1000);
 +                        keySeekTarget = target;
 +                        keySeekLastStep = now;
-+                    }
+                     }
+-                    long seekTo = pos + 10_000;
+-                    long seekMax = player.getDuration();
+-                    if (seekMax != C.TIME_UNSET && seekTo > seekMax)
+-                        seekTo = seekMax;
+-                    PlayerActivity.player.setSeekParameters(SeekParameters.NEXT_SYNC);
+-                    player.seekTo(seekTo);
+-                    final String message = Utils.formatMilisSign(seekTo - playerView.keySeekStart) + "\n" + Utils.formatMilis(seekTo);
 +                    final String message = Utils.formatMilisSign(keySeekTarget - playerView.keySeekStart) + "\n" + Utils.formatMilis(keySeekTarget);
                      playerView.setCustomErrorMessage(message);
                      return true;
@@ -1466,7 +1543,7 @@ index 97673c7..9407700 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +1009,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +1022,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -1475,7 +1552,7 @@ index 97673c7..9407700 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +1022,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +1035,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -1489,7 +1566,7 @@ index 97673c7..9407700 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +1039,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1052,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -1500,7 +1577,7 @@ index 97673c7..9407700 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1068,6 +1158,12 @@ public class PlayerActivity extends Activity {
+@@ -1068,6 +1171,12 @@ public class PlayerActivity extends Activity {
          apiAccess = false;
          apiAccessPartial = false;
          apiTitle = null;
@@ -1513,7 +1590,7 @@ index 97673c7..9407700 100644
          apiSubs.clear();
          mPrefs.setPersistent(true);
      }
-@@ -1179,6 +1275,13 @@ public class PlayerActivity extends Activity {
+@@ -1179,6 +1288,13 @@ public class PlayerActivity extends Activity {
      public void initializePlayer() {
          boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
          haveMedia = mPrefs.mediaUri != null;
@@ -1527,7 +1604,7 @@ index 97673c7..9407700 100644
  
          if (player != null) {
              player.removeListener(playerListener);
-@@ -1220,17 +1323,59 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1336,59 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -1590,7 +1667,7 @@ index 97673c7..9407700 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1238,9 +1383,9 @@ public class PlayerActivity extends Activity {
+@@ -1238,9 +1396,9 @@ public class PlayerActivity extends Activity {
                  String userInfo = mPrefs.mediaUri.getUserInfo();
                  if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
@@ -1602,7 +1679,7 @@ index 97673c7..9407700 100644
                  }
              }
          }
-@@ -1387,6 +1532,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1545,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -1613,7 +1690,7 @@ index 97673c7..9407700 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1427,6 +1576,12 @@ public class PlayerActivity extends Activity {
+@@ -1427,6 +1589,12 @@ public class PlayerActivity extends Activity {
      }
  
      private class PlayerListener implements Player.Listener {
@@ -1626,7 +1703,7 @@ index 97673c7..9407700 100644
          @Override
          public void onAudioSessionIdChanged(int audioSessionId) {
              try {
-@@ -1469,11 +1624,47 @@ public class PlayerActivity extends Activity {
+@@ -1469,11 +1637,47 @@ public class PlayerActivity extends Activity {
              if (!isPlaying) {
                  PlayerActivity.locked = false;
              }
@@ -1674,7 +1751,7 @@ index 97673c7..9407700 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1485,6 +1676,7 @@ public class PlayerActivity extends Activity {
+@@ -1485,6 +1689,7 @@ public class PlayerActivity extends Activity {
              setEndControlsVisible(haveMedia && (state == Player.STATE_ENDED || isNearEnd));
  
              if (state == Player.STATE_READY) {
@@ -1682,7 +1759,7 @@ index 97673c7..9407700 100644
                  frameRendered = true;
  
                  if (videoLoading) {
-@@ -1575,8 +1767,9 @@ public class PlayerActivity extends Activity {
+@@ -1575,8 +1780,9 @@ public class PlayerActivity extends Activity {
                  }
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
@@ -1693,7 +1770,7 @@ index 97673c7..9407700 100644
                  }
              }
          }
-@@ -1587,7 +1780,17 @@ public class PlayerActivity extends Activity {
+@@ -1587,7 +1793,17 @@ public class PlayerActivity extends Activity {
              if (error instanceof ExoPlaybackException) {
                  final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                  if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
@@ -1712,7 +1789,7 @@ index 97673c7..9407700 100644
                      return;
                  }
                  if (controllerVisible && controllerVisibleFully) {
-@@ -1599,6 +1802,92 @@ public class PlayerActivity extends Activity {
+@@ -1599,6 +1815,92 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -1805,7 +1882,7 @@ index 97673c7..9407700 100644
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +2102,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2115,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -1813,7 +1890,7 @@ index 97673c7..9407700 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2260,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2273,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
