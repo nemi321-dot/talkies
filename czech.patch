@@ -6456,10 +6456,10 @@ index 0000000..a028402
 +afterEvaluate { tasks.named('assembleRelease') { dependsOn 'checkWs' } }
 diff --git a/ws/mac/webshare_addon.py b/ws/mac/webshare_addon.py
 new file mode 100644
-index 0000000..a961698
+index 0000000..0cf58b8
 --- /dev/null
 +++ b/ws/mac/webshare_addon.py
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,471 @@
 +#!/usr/bin/env python3
 +"""
 +Webshare for Stremio, on this computer only (http://127.0.0.1:11580). The Mac twin of the Android app in ws/:
@@ -6529,6 +6529,15 @@ index 0000000..a961698
 +def czech_name(name):
 +    s = re.sub(r'\b(cz|cesk\w*)\s?(tit\w*|sub\w*)\b|\b(tit\w*|sub\w*)\s?(cz|cesk\w*)\b', ' ', ' '.join(tokens(name)))
 +    return bool(re.search(r'\b(cz|cze|czech|cesk[yaei]\w*|czdab\w*|dabing|dab)\b', s))
++
++
++FOREIGN = set('german deutsch french truefrench vostfr italian ita latino castellano spanish hindi rus russian polish pldub lektor hungarian hun turkish'.split())
++
++
++def foreign_name(name):
++    """By the name a German, Italian… dub, with neither Czech nor English mentioned."""
++    t = set(tokens(name))
++    return bool(t & FOREIGN) and not czech_name(name) and not t & {'en', 'eng', 'english'}
 +
 +
 +def name_level(name):
@@ -6702,6 +6711,8 @@ index 0000000..a961698
 +        if not i['ok'] or (m and what['minutes'] and not (what['minutes'] * (0.5 if what['season'] else 0.75) < m < what['minutes'] * (2.4 if what['season'] else 1.45))):
 +            continue
 +        langs = [a[0] for a in i['a']]
++        if not any(langs) and foreign_name(x['name']):
++            continue
 +        x.update(i, level=level(i, x['name']), czech=2 if 'CZ' in langs else 1 if not any(langs) and czech_name(x['name']) else 0)
 +        x['ch'] = max([a[1] for a in i['a'] if x['czech'] != 2 or a[0] == 'CZ'] or [0])
 +        out.append(x)
@@ -6736,7 +6747,7 @@ index 0000000..a961698
 +    hit = tmdb('find/' + p[0], external_source='imdb_id')[kind + '_results']
 +    if not hit:
 +        return None
-+    d = tmdb('%s/%d' % (kind, hit[0]['id']), language='en-US', append_to_response='translations,alternative_titles')
++    d = tmdb('%s/%d' % (kind, hit[0]['id']), language='en-US', append_to_response='translations,alternative_titles' + (',season/%d' % season if season else ''))
 +    name = 'name' if season else 'title'
 +    tr = {t['iso_639_1']: t['data'].get(name) for t in d['translations']['translations'] if t['iso_639_1'] in ('cs', 'sk')}
 +    orig, english = d['original_' + name], d[name]
@@ -6748,11 +6759,12 @@ index 0000000..a961698
 +            seen.add(k)
 +            all_.append(t)
 +    year = int((d.get('first_air_date' if season else 'release_date') or '0')[:4] or 0)
-+    runs = d.get('episode_run_time') or [(d.get('last_episode_to_air') or {}).get('runtime') or 0]
++    # this very episode's length: a double final would otherwise throw the ordinary ones out
++    runs = [e.get('runtime') for e in (d.get('season/%d' % season) or {}).get('episodes', []) if e.get('episode_number') == episode and e.get('runtime')]
 +    tail = ' S%02dE%02d' % (season, episode) if season else ' %d' % year
 +    main = [t for t in dict.fromkeys([tr.get('cs') or english, english]) if t]
 +    return {'id': video, 'titles': all_, 'queries': [' '.join(tokens(t)) + tail for t in main], 'year': year, 'season': season, 'episode': episode,
-+            'minutes': runs[0] if season else d.get('runtime') or 0}
++            'minutes': (runs or d.get('episode_run_time') or [0])[0] if season else d.get('runtime') or 0}
 +
 +
 +# ---------------------------------------------------------------- Stremio
@@ -6966,10 +6978,10 @@ index 0000000..781ce4e
 +</manifest>
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Addon.java b/ws/src/main/java/cz/zkouska/webshare/Addon.java
 new file mode 100644
-index 0000000..133a3c7
+index 0000000..33f3ac7
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Addon.java
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,292 @@
 +package cz.zkouska.webshare;
 +
 +import android.content.Context;
@@ -7111,7 +7123,8 @@ index 0000000..133a3c7
 +        String kind = tv ? "tv" : "movie", name = tv ? "name" : "title";
 +        JSONArray hit = tmdb("find/" + p[0], "external_source=imdb_id").getJSONArray(kind + "_results");
 +        if (hit.length() == 0) return null;
-+        JSONObject d = tmdb(kind + "/" + hit.getJSONObject(0).getInt("id"), "language=en-US&append_to_response=translations,alternative_titles");
++        JSONObject d = tmdb(kind + "/" + hit.getJSONObject(0).getInt("id"), "language=en-US&append_to_response=translations,alternative_titles"
++                + (tv ? ",season/" + w.season : ""));
 +        String cs = "", sk = "", english = d.optString(name);
 +        JSONArray tr = d.getJSONObject("translations").getJSONArray("translations");
 +        for (int i = 0; i < tr.length(); i++) {
@@ -7133,8 +7146,14 @@ index 0000000..133a3c7
 +        w.minutes = d.optInt("runtime", 0);
 +        if (tv) {
 +            JSONArray runs = d.optJSONArray("episode_run_time");
-+            JSONObject lastOne = d.optJSONObject("last_episode_to_air");
-+            w.minutes = runs != null && runs.length() > 0 ? runs.optInt(0) : lastOne != null ? lastOne.optInt("runtime", 0) : 0;
++            w.minutes = runs != null ? runs.optInt(0) : 0;
++            // this very episode's length: a double final would otherwise throw the ordinary ones out
++            JSONObject season = d.optJSONObject("season/" + w.season);
++            JSONArray eps = season == null ? null : season.optJSONArray("episodes");
++            for (int i = 0; eps != null && i < eps.length(); i++) {
++                JSONObject e = eps.optJSONObject(i);
++                if (e != null && e.optInt("episode_number") == w.episode && e.optInt("runtime", 0) > 0) w.minutes = e.optInt("runtime");
++            }
 +        }
 +        String tail = tv ? String.format(Locale.ROOT, " S%02dE%02d", w.season, w.episode) : " " + w.year;
 +        Set<String> q = new LinkedHashSet<>();
@@ -7558,10 +7577,10 @@ index 0000000..1ce9a42
 +}
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Ws.java b/ws/src/main/java/cz/zkouska/webshare/Ws.java
 new file mode 100644
-index 0000000..d791b29
+index 0000000..0bd1c8f
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Ws.java
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,360 @@
 +package cz.zkouska.webshare;
 +
 +import org.w3c.dom.Element;
@@ -7765,6 +7784,7 @@ index 0000000..d791b29
 +            if (!x.available || (m > 0 && what.minutes > 0 && !(what.minutes * low < m && m < what.minutes * high))) continue;
 +            boolean unknown = true;
 +            for (String l : x.langs) if (!l.isEmpty()) unknown = false;
++            if (unknown && foreignName(x.name)) continue;
 +            x.czech = x.langs.contains("CZ") ? 2 : unknown && czechName(x.name) ? 1 : 0;
 +            for (int i = 0; i < x.langs.size(); i++)
 +                if (x.czech != 2 || x.langs.get(i).equals("CZ")) x.channels = Math.max(x.channels, x.chans.get(i));
@@ -7863,6 +7883,14 @@ index 0000000..d791b29
 +        String s = String.join(" ", tokens(name))
 +                .replaceAll("\\b(cz|cesk\\w*)\\s?(tit\\w*|sub\\w*)\\b|\\b(tit\\w*|sub\\w*)\\s?(cz|cesk\\w*)\\b", " ");
 +        return Pattern.compile("\\b(cz|cze|czech|cesk[yaei]\\w*|czdab\\w*|dabing|dab)\\b").matcher(s).find();
++    }
++
++    private static final Set<String> FOREIGN = new HashSet<>(Arrays.asList(("german deutsch french truefrench vostfr italian ita latino castellano spanish hindi rus russian polish pldub lektor hungarian hun turkish").split(" ")));
++
++    /** By the name a German, Italian… dub, with neither Czech nor English mentioned. */
++    static boolean foreignName(String name) {
++        List<String> t = tokens(name);
++        return !java.util.Collections.disjoint(t, FOREIGN) && !czechName(name) && java.util.Collections.disjoint(t, Arrays.asList("en", "eng", "english"));
 +    }
 +
 +    static int nameLevel(String name) {
@@ -8191,10 +8219,10 @@ HcmV?d00001
 
 diff --git a/ws/test/WsTest.java b/ws/test/WsTest.java
 new file mode 100644
-index 0000000..32149f6
+index 0000000..d087180
 --- /dev/null
 +++ b/ws/test/WsTest.java
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,32 @@
 +package cz.zkouska.webshare;
 +
 +import java.nio.file.Files;
@@ -8216,6 +8244,7 @@ index 0000000..32149f6
 +                case "film": got = Ws.isFilm(name, t, a) ? 1 : 0; break;
 +                case "epis": got = Ws.isEpisode(name, t, a, b) ? 1 : 0; break;
 +                case "czna": got = Ws.czechName(name) ? 1 : 0; break;
++                case "forn": got = Ws.foreignName(name) ? 1 : 0; break;
 +                case "levl": got = Ws.nameLevel(name); break;
 +                default: got = Ws.md5crypt(t.get(0), t.get(1)).equals(name) ? 1 : 0;
 +            }
@@ -8228,10 +8257,10 @@ index 0000000..32149f6
 +}
 diff --git a/ws/test/cases.tsv b/ws/test/cases.tsv
 new file mode 100644
-index 0000000..158819a
+index 0000000..e5eb3ab
 --- /dev/null
 +++ b/ws/test/cases.tsv
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,34 @@
 +film	1	Kaskadér|The Fall Guy	2024	0	The Fall Guy.2024.CZ.2160p.DV.WebDL.kom.mkv
 +film	1	Kaskadér|The Fall Guy	2024	0	Kaskadér.The.Fall.Guy.2024.1080p.WEBrip.DD 5.1.CZdabing.mkv
 +film	0	Kaskadér|The Fall Guy	2024	0	The.Fall.Guy.2024.HDCAM.c1nem4.x264-SUNSCREEN.mkv
@@ -8263,12 +8292,15 @@ index 0000000..158819a
 +hash	1	Zkouška heslo 1|AbCd1234	0	0	$1$AbCd1234$GDWNbQR4u7./tx/FcCO/g0
 +hash	1	a|x	0	0	$1$x$P8VObTrxaqT4VBmnH06P8.
 +hash	1	dlouhe-heslo-o-vice-nez-sestnacti-znacich|12345678	0	0	$1$12345678$g4y8cPoTxklpA36Xtzqp3/
++forn	1	-	0	0	Breaking.Bad.S05E16.German.Dubbed.DD51.DL.2160p.WebDL.x264-NIMA4K.mkv
++forn	0	-	0	0	The Menu (2022) WEBRip 1080p x264 EAC3 ITA ENG SUB ITA ENG - Lullozzo.mkv
++forn	0	-	0	0	Gladiátor 2000 CZ (7GB).mkv
 diff --git a/ws/test/check.py b/ws/test/check.py
 new file mode 100644
-index 0000000..736c665
+index 0000000..0faa17f
 --- /dev/null
 +++ b/ws/test/check.py
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,15 @@
 +import os, sys
 +sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mac'))
 +import webshare_addon as w
@@ -8277,6 +8309,7 @@ index 0000000..736c665
 +    k, want, t, a, b, name = l.rstrip('\n').split('\t')
 +    t, a, b = t.split('|'), int(a), int(b)
 +    got = w.is_film(name, t, a) if k == 'film' else w.is_episode(name, t, a, b) if k == 'epis' else w.czech_name(name) if k == 'czna' \
++        else w.foreign_name(name) if k == 'forn' \
 +        else w.name_level(name) if k == 'levl' else w.md5crypt(t[0], t[1]) == name
 +    if int(got) != int(want):
 +        bad += 1
