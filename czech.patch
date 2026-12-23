@@ -914,10 +914,10 @@ index 0000000..4e1aae0
 +}
 diff --git a/app/src/main/java/com/techpp/glass/CzStreams.java b/app/src/main/java/com/techpp/glass/CzStreams.java
 new file mode 100644
-index 0000000..1b7b0a6
+index 0000000..3b206b4
 --- /dev/null
 +++ b/app/src/main/java/com/techpp/glass/CzStreams.java
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,157 @@
 +package com.techpp.glass;
 +
 +import org.json.JSONArray;
@@ -960,6 +960,39 @@ index 0000000..1b7b0a6
 +        return null;
 +    }
 +
++    /** Cineshare turned us down for asking too much. */
++    static final class Refused extends IOException {
++        Refused(String why) { super(why); }
++    }
++
++    /** It may say so with an error code, or in an ordinary answer whose only "stream" is the message. */
++    static final Pattern TOO_MANY = Pattern.compile("(?i)(p[rř][ií]li[sš] mnoho|mnoho (rychl[ýy]ch )?(dotaz|po[zž]adavk)|too many|rate.?limit)");
++
++    // Background questions are few and slow: they share the limit with Stremio on every device at home.
++    private static final int CHECKS_PER_DAY = 10;
++    static final int CHECKS_PER_REFRESH = 5;
++    static final long PAUSE_MS = 10_000;
++    private static final long REFUSED_MS = 24 * 3600_000L;
++
++    static android.content.SharedPreferences state(android.content.Context c) {
++        return c.getSharedPreferences("cineshare", 0);
++    }
++
++    /** May the background check ask once more now? Counts the question when it may. */
++    static synchronized boolean mayAsk(android.content.SharedPreferences p) {
++        if (System.currentTimeMillis() < p.getLong("refused_until", 0)) return false;
++        String today = java.time.LocalDate.now().toString();
++        int used = today.equals(p.getString("day", "")) ? p.getInt("asked", 0) : 0;
++        if (used >= CHECKS_PER_DAY) return false;
++        p.edit().putString("day", today).putInt("asked", used + 1).apply();
++        return true;
++    }
++
++    /** No background questions for a day. */
++    static void refused(android.content.SharedPreferences p) {
++        p.edit().putLong("refused_until", System.currentTimeMillis() + REFUSED_MS).apply();
++    }
++
 +    /** The addon's streams for "movie" tt123 or "series" tt123:1:2. */
 +    static JSONArray streams(String base, String type, String videoId) throws IOException {
 +        HttpURLConnection c = (HttpURLConnection) new URL(base + "/stream/" + type + "/" + videoId + ".json").openConnection();
@@ -968,10 +1001,22 @@ index 0000000..1b7b0a6
 +        c.setRequestProperty("Accept", "application/json");
 +        try {
 +            int code = c.getResponseCode();
++            if (code == 429 || code == 403 || code == 503) throw new Refused("HTTP " + code);
 +            if (code != 200) throw new IOException("HTTP " + code);
 +            try (InputStream in = c.getInputStream()) {
-+                JSONArray a = new JSONObject(new String(readAll(in), StandardCharsets.UTF_8)).optJSONArray("streams");
-+                return a == null ? new JSONArray() : a;
++                JSONObject o = new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
++                JSONArray a = o.optJSONArray("streams");
++                if (a == null) {
++                    if (TOO_MANY.matcher(o.toString()).find()) throw new Refused("message");
++                    return new JSONArray();
++                }
++                // a real list has many files; the message comes alone
++                for (int i = 0; a.length() <= 2 && i < a.length(); i++) {
++                    JSONObject s = a.optJSONObject(i);
++                    if (s != null && TOO_MANY.matcher(s.optString("name") + " " + s.optString("title") + " " + s.optString("description")).find())
++                        throw new Refused("message");
++                }
++                return a;
 +            }
 +        } catch (org.json.JSONException e) {
 +            throw new IOException("Bad reply: " + e.getMessage());
@@ -1052,7 +1097,7 @@ index 0000000..affe76b
 +    }
 +}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..c4918fd 100644
+index a7425a2..de06635 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -2008,7 +2053,7 @@ index a7425a2..c4918fd 100644
          if (p.intentUri != null) {
              try {
                  startActivity(Intent.parseUri(p.intentUri, Intent.URI_INTENT_SCHEME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-@@ -1498,17 +1614,300 @@ public class HomeActivity extends Activity {
+@@ -1498,17 +1614,311 @@ public class HomeActivity extends Activity {
                  Log.w(TAG, "Link failed, opening the app: " + ex.getClass().getSimpleName());
              }
          }
@@ -2054,16 +2099,27 @@ index a7425a2..c4918fd 100644
 +        int maxH = maxVideoHeight();
 +        new Thread(() -> {
 +            List<String> urls;
++            boolean refused = false;
 +            try {
 +                urls = CzStreams.best(CzStreams.streams(base, type, videoId), maxH);
++                // a film without a Czech version now: the menu leaves it out at its next refresh
++                if (urls.isEmpty() && !videoId.contains(":"))
++                    CzStreams.state(this).edit().putLong("gone_" + imdb, System.currentTimeMillis()).apply();
++            } catch (CzStreams.Refused e) {
++                CzStreams.refused(CzStreams.state(this));
++                Log.w(TAG, "Cineshare refuses: " + e.getMessage());
++                refused = true;
++                urls = null;
 +            } catch (Exception e) {
 +                Log.w(TAG, "Czech streams for " + videoId + ": " + e);
 +                urls = null;
 +            }
 +            final List<String> found = urls;
++            final boolean tooMany = refused;
 +            ui.post(() -> {
 +                if (found == null || found.isEmpty()) {
-+                    Toast.makeText(this, found == null ? "Zdroj teď neodpovídá, zkus to prosím znovu."
++                    Toast.makeText(this, tooMany ? "Cineshare teď odmítá další dotazy, zkus to prosím později."
++                            : found == null ? "Zdroj teď neodpovídá, zkus to prosím znovu."
 +                            : "Česká verze teď není k dispozici.", Toast.LENGTH_LONG).show();
 +                    return;
 +                }
@@ -2318,7 +2374,7 @@ index a7425a2..c4918fd 100644
      }
  
      private void back() {
-@@ -1542,7 +1941,7 @@ public class HomeActivity extends Activity {
+@@ -1542,7 +1952,7 @@ public class HomeActivity extends Activity {
          beforeMove = new ArrayList<>(apps);
          ring.setMoving(true);
          refocusMoving();
@@ -2327,7 +2383,7 @@ index a7425a2..c4918fd 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -1752,7 +2151,7 @@ public class HomeActivity extends Activity {
+@@ -1752,7 +2162,7 @@ public class HomeActivity extends Activity {
          n = 1;
          for (TvInputInfo i : av) addInput(av.size() == 1 ? "AV" : fixLabel(label(i), "AV " + n++), tim, i, passthrough(i));
          final TvInputInfo tunerInfo = tuner;
@@ -2336,7 +2392,7 @@ index a7425a2..c4918fd 100644
              if (tunerInfo != null) {
                  Intent v = new Intent(Intent.ACTION_VIEW);
                  v.setDataAndType(TvContract.buildChannelsUriForInput(tunerInfo.getId()), "vnd.android.cursor.dir/channel");
-@@ -1801,29 +2200,29 @@ public class HomeActivity extends Activity {
+@@ -1801,29 +2211,29 @@ public class HomeActivity extends Activity {
          if (name.isEmpty() || name.contains("HW") || name.contains("/")) return null;
          int state;
          try { state = tim.getInputState(device.getId()); } catch (Exception e) { return name; }
@@ -2373,7 +2429,7 @@ index a7425a2..c4918fd 100644
          menuClosed = () -> { SleepService.learn(null); focusTop(P_CONTROL); };
          showMenu(360);
          SleepService.learn(code -> {
-@@ -1834,17 +2233,17 @@ public class HomeActivity extends Activity {
+@@ -1834,17 +2244,17 @@ public class HomeActivity extends Activity {
      /** What the button does: an app, Inputs, Talkies, nothing, or its normal job. */
      private void openKeyActions(int code) {
          menuClosed = null;
@@ -2397,7 +2453,7 @@ index a7425a2..c4918fd 100644
          for (AppEntry a : apps) addRow(a.label, null, () -> setKey(code, RemoteKeys.APP + a.pkg), false);
          showMenu(360);
      }
-@@ -1866,7 +2265,7 @@ public class HomeActivity extends Activity {
+@@ -1866,7 +2276,7 @@ public class HomeActivity extends Activity {
          background.execute(() -> {
              String st;
              if (Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 0) {
@@ -2406,7 +2462,7 @@ index a7425a2..c4918fd 100644
              } else {
                  boolean listening;
                  try (java.net.Socket sock = new java.net.Socket()) {
-@@ -1875,7 +2274,7 @@ public class HomeActivity extends Activity {
+@@ -1875,7 +2285,7 @@ public class HomeActivity extends Activity {
                  } catch (Exception e) {
                      listening = false;
                  }
@@ -2415,7 +2471,7 @@ index a7425a2..c4918fd 100644
              }
              final String r = st;
              runOnUiThread(() -> done.accept(r));
-@@ -1883,20 +2282,20 @@ public class HomeActivity extends Activity {
+@@ -1883,20 +2293,20 @@ public class HomeActivity extends Activity {
      }
  
      private void openNetworkDebugging() {
@@ -2440,7 +2496,7 @@ index a7425a2..c4918fd 100644
          showMenu(460);
      }
  
-@@ -1908,6 +2307,77 @@ public class HomeActivity extends Activity {
+@@ -1908,6 +2318,77 @@ public class HomeActivity extends Activity {
          holdFired = true;
          if (zone == Z_DOCK || zone == Z_GRID) openAppMenu();
          else if (continueCard() != null) openContinueMenu();
@@ -2518,7 +2574,7 @@ index a7425a2..c4918fd 100644
      }
  
      /** Move, Uninstall (apps you installed only), App info. */
-@@ -1920,11 +2390,11 @@ public class HomeActivity extends Activity {
+@@ -1920,11 +2401,11 @@ public class HomeActivity extends Activity {
          beginMenu(P_CONTROL, a.label);
          menuTile = tile;
          menuClosed = () -> { if (z == Z_DOCK) focusDock(di); else focusGrid(gi); };
@@ -2533,7 +2589,7 @@ index a7425a2..c4918fd 100644
                  Uri.parse("package:" + a.pkg))), false);
          showMenu(240);
      }
-@@ -1942,7 +2412,7 @@ public class HomeActivity extends Activity {
+@@ -1942,7 +2423,7 @@ public class HomeActivity extends Activity {
  
      /** The focused Continue card (Continue tab or the Watch Next row), or null. */
      private Trending.Pick continueCard() {
@@ -2542,7 +2598,7 @@ index a7425a2..c4918fd 100644
          if (zone == Z_CHAN && chanIdx < chanRows.size() && Channels.WATCH_NEXT.equals(chanRows.get(chanIdx).key)) {
              List<Trending.Pick> items = chanRows.get(chanIdx).items;
              if (!items.isEmpty()) return items.get(Math.min(chanCol[chanIdx], items.size() - 1));
-@@ -1959,9 +2429,9 @@ public class HomeActivity extends Activity {
+@@ -1959,9 +2440,9 @@ public class HomeActivity extends Activity {
          beginMenu(P_CONTROL, p.title);
          menuTile = z == Z_PICKS ? picksRow.anchorCard() : chanCards.get(r).get(c);
          menuClosed = () -> { if (z == Z_PICKS) focusPicks(anchor); else focusChan(r, c); };
@@ -2554,7 +2610,7 @@ index a7425a2..c4918fd 100644
          showMenu(320);
      }
  
-@@ -1969,20 +2439,18 @@ public class HomeActivity extends Activity {
+@@ -1969,20 +2450,18 @@ public class HomeActivity extends Activity {
      private static String continueKey(Trending.Pick p) { return p.pkg + "\n" + p.title + "\n" + p.meta; }
  
      private void removeFromContinue(Trending.Pick p) {
@@ -2579,7 +2635,7 @@ index a7425a2..c4918fd 100644
              buildPicksRow(0);
          }
          refocusChannels = zone == Z_CHAN;
-@@ -1991,45 +2459,19 @@ public class HomeActivity extends Activity {
+@@ -1991,45 +2470,19 @@ public class HomeActivity extends Activity {
  
      // ---------------------------------------------------------------- network
  
@@ -2627,7 +2683,7 @@ index a7425a2..c4918fd 100644
      // ---------------------------------------------------------------- app updates
  
      /** The bell shows while the Play Store has updates waiting (Updates, fed by WatchService). */
-@@ -2044,7 +2486,7 @@ public class HomeActivity extends Activity {
+@@ -2044,7 +2497,7 @@ public class HomeActivity extends Activity {
      private void openUpdates() {
          List<Updates.Item> list = Updates.list();
          if (list.isEmpty()) return;
@@ -2636,7 +2692,7 @@ index a7425a2..c4918fd 100644
          for (Updates.Item it : list) {
              String label = it.title.isEmpty() ? it.text : it.title;
              addRow(label, it.title.isEmpty() ? null : shorten(it.text, 34), () -> {
-@@ -2066,29 +2508,30 @@ public class HomeActivity extends Activity {
+@@ -2066,29 +2519,30 @@ public class HomeActivity extends Activity {
  
      // Ported from tv-vibehack's launcher (pr/control-center, MIT); see THIRD_PARTY_NOTICES.md.
      private void openControlCenter() {
@@ -2678,7 +2734,7 @@ index a7425a2..c4918fd 100644
              prefs.edit().putInt("appearance", mode).apply();
              setStatus(look[0], APPEARANCE[mode]);
              day = isDayNow();
-@@ -2100,55 +2543,57 @@ public class HomeActivity extends Activity {
+@@ -2100,55 +2554,57 @@ public class HomeActivity extends Activity {
              focusMenu(menuIdx);
          }, true);
          final View[] fy = new View[1];
@@ -2755,7 +2811,7 @@ index a7425a2..c4918fd 100644
          TextView nt = notice.findViewById(R.id.input_label);
          nt.setSingleLine(false);
          nt.setMaxLines(3);
-@@ -2170,7 +2615,7 @@ public class HomeActivity extends Activity {
+@@ -2170,7 +2626,7 @@ public class HomeActivity extends Activity {
      }
  
      private void fillChannelsMenu() {
@@ -2764,7 +2820,7 @@ index a7425a2..c4918fd 100644
          menuMode = MENU_CHANNELS;
          for (Channels.Channel ch : editList) {
              final Channels.Channel c = ch;
-@@ -2188,9 +2633,9 @@ public class HomeActivity extends Activity {
+@@ -2188,9 +2644,9 @@ public class HomeActivity extends Activity {
          boolean first = true;
          for (int i = 0; i < editList.size() && i < menuItems.size(); i++) {
              Channels.Channel ch = editList.get(i);
@@ -2776,7 +2832,7 @@ index a7425a2..c4918fd 100644
              setStatus(menuItems.get(i), status);
          }
      }
-@@ -2201,7 +2646,7 @@ public class HomeActivity extends Activity {
+@@ -2201,7 +2657,7 @@ public class HomeActivity extends Activity {
          menuMoving = true;
          beforeEdit = new ArrayList<>(editList);
          channelStatuses();
@@ -2785,7 +2841,7 @@ index a7425a2..c4918fd 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -2251,13 +2696,13 @@ public class HomeActivity extends Activity {
+@@ -2251,13 +2707,13 @@ public class HomeActivity extends Activity {
  
      private String sleepStatus() {
          int left = Sleep.minutesLeft(this);
@@ -2802,7 +2858,7 @@ index a7425a2..c4918fd 100644
          closeMenu();
          Intent i = new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.oemlink.AccessibilitySettingsActivity");
          if (pm.resolveActivity(i, 0) == null) i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-@@ -2286,7 +2731,7 @@ public class HomeActivity extends Activity {
+@@ -2286,7 +2742,7 @@ public class HomeActivity extends Activity {
      private void freeMemory(View row) {
          ActivityManager am = getSystemService(ActivityManager.class);
          long before = availableMb();
@@ -2811,7 +2867,7 @@ index a7425a2..c4918fd 100644
          for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
              if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
              if (ai.packageName.equals(getPackageName())) continue;
-@@ -2294,7 +2739,7 @@ public class HomeActivity extends Activity {
+@@ -2294,7 +2750,7 @@ public class HomeActivity extends Activity {
          }
          row.postDelayed(() -> {
              long after = availableMb();
@@ -2820,7 +2876,7 @@ index a7425a2..c4918fd 100644
          }, 800);
      }
  
-@@ -2304,10 +2749,49 @@ public class HomeActivity extends Activity {
+@@ -2304,10 +2760,49 @@ public class HomeActivity extends Activity {
          boolean online = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                  || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
          icons[P_WIFI].setAlpha(online ? 1f : 0.45f);
@@ -2872,7 +2928,7 @@ index a7425a2..c4918fd 100644
      private void loadWallpaper() {
          File dir = getExternalFilesDir(null);
          File f = null;
-@@ -2316,6 +2800,7 @@ public class HomeActivity extends Activity {
+@@ -2316,6 +2811,7 @@ public class HomeActivity extends Activity {
                  File c = new File(dir, name);
                  if (c.isFile()) { f = c; break; }
              }
@@ -2880,7 +2936,7 @@ index a7425a2..c4918fd 100644
          }
          long stamp = f == null ? 0 : f.lastModified() ^ f.length();
          if (stamp == wallpaperStamp) return;
-@@ -2326,15 +2811,19 @@ public class HomeActivity extends Activity {
+@@ -2326,15 +2822,19 @@ public class HomeActivity extends Activity {
              updateAmbient();
              return;
          }
@@ -2909,7 +2965,7 @@ index a7425a2..c4918fd 100644
      }
  
      // ---------------------------------------------------------------- lifecycle
-@@ -2372,23 +2861,16 @@ public class HomeActivity extends Activity {
+@@ -2372,23 +2872,16 @@ public class HomeActivity extends Activity {
          weatherLine = weather.cached();
          updateInfo();
          refreshOnline();
@@ -2939,7 +2995,7 @@ index a7425a2..c4918fd 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,8 +2897,8 @@ public class HomeActivity extends Activity {
+@@ -2415,8 +2908,8 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
@@ -2949,7 +3005,7 @@ index a7425a2..c4918fd 100644
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
      }
-@@ -2426,10 +2908,12 @@ public class HomeActivity extends Activity {
+@@ -2426,10 +2919,12 @@ public class HomeActivity extends Activity {
          super.onPause();
          SleepService.learn(null);
          inFront = false;
@@ -2963,7 +3019,7 @@ index a7425a2..c4918fd 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +2922,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +2933,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -2978,7 +3034,7 @@ index a7425a2..c4918fd 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +2936,117 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +2947,117 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -3724,7 +3780,7 @@ index d1eca59..0000000
 -    }
 -}
 diff --git a/app/src/main/java/com/techpp/glass/Trending.java b/app/src/main/java/com/techpp/glass/Trending.java
-index f90fdbc..6925121 100644
+index f90fdbc..730ed78 100644
 --- a/app/src/main/java/com/techpp/glass/Trending.java
 +++ b/app/src/main/java/com/techpp/glass/Trending.java
 @@ -21,76 +21,116 @@ import java.net.HttpURLConnection;
@@ -3961,15 +4017,15 @@ index f90fdbc..6925121 100644
 +            parsedStamp = stamp;
 +        }
 +        boolean kidsOff = kidsOff(), docsOff = !docsOn();
-         List<Pick> out = new ArrayList<>();
--        if (key() == null) return out;
--        try (InputStream in = new FileInputStream(new File(dir, "picks.json"))) {
++        List<Pick> out = new ArrayList<>();
 +        for (Pick p : parsed) if (!(kidsOff && kids(p.tab)) && !(docsOff && docs(p.tab))) out.add(p);
 +        return out;
 +    }
 +
 +    private List<Pick> parse(File file) {
-+        List<Pick> out = new ArrayList<>();
+         List<Pick> out = new ArrayList<>();
+-        if (key() == null) return out;
+-        try (InputStream in = new FileInputStream(new File(dir, "picks.json"))) {
 +        try (InputStream in = new FileInputStream(file)) {
              JSONArray a = new JSONArray(new String(readAll(in), StandardCharsets.UTF_8));
              for (int i = 0; i < a.length(); i++) {
@@ -4037,7 +4093,7 @@ index f90fdbc..6925121 100644
          prefs.edit().putLong("try_at", now).apply();
          running = true;
          worker.execute(() -> {
-@@ -213,254 +294,945 @@ final class Trending {
+@@ -213,254 +294,956 @@ final class Trending {
      private void fetch(String key) throws Exception {
          if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
          long started = System.currentTimeMillis();
@@ -4052,8 +4108,8 @@ index f90fdbc..6925121 100644
          }
 -        Log.i(TAG, "Refreshed for " + region + " in " + (System.currentTimeMillis() - started) + " ms");
 +        Log.i(TAG, "Refreshed in " + (System.currentTimeMillis() - started) + " ms" + (key == null ? " (no TMDB key)" : ""));
-     }
- 
++    }
++
 +    private void fetchWith(String key) throws Exception {
 +        // 1. The Cinemeta catalogs and (with a key) the first page of each TMDB list, all at once.
 +        List<Future<JSONArray>> lists = new ArrayList<>();
@@ -4242,17 +4298,17 @@ index f90fdbc..6925121 100644
 +        if (!(MOVIES_NEW.equals(tab) || MOVIES_TOP.equals(tab) || CINEMA.equals(tab))) return false;
 +        int[] c = p.imdb == null ? null : csfdScore.get(p.imdb);
 +        return c != null && c[1] > 0;
-+    }
-+
+     }
+ 
 +    // ---------------------------------------------------------------- Czech sources (kids' and documentary tabs)
 +
 +    private static final String RAPID_HOST = "streaming-availability.p.rapidapi.com";
 +    /** Free plan: 100 requests a day. */
 +    private static final int LOOKUPS_PER_REFRESH = 45, LOOKUPS_PER_DAY = 90, LOOKUPS_AT_ONCE = 2;
 +    private static final long NONE_RETRY_MS = 7 * 24 * 3600_000L;
-+    /** Cineshare answers: a Czech dub found is checked again after a week, none found after two days. */
-+    private static final long CZ_YES_MS = 7 * 24 * 3600_000L, CZ_NO_MS = 2 * 24 * 3600_000L;
-+    private static final int CZ_CHECKS_PER_REFRESH = 80;
++    /** Cineshare answers: a Czech dub found stays; none found is asked again after a month (older entries, which may
++     *  come from a refused question, after two days). How often it may be asked: see CzStreams.mayAsk. */
++    private static final long CZ_NO_MS = 30 * 24 * 3600_000L, CZ_NO_OLD_MS = 2 * 24 * 3600_000L;
 +
      /**
 -     * Genre names and India's list of streaming services hardly ever change: kept for a week (prefs "setup"), which
@@ -4341,30 +4397,41 @@ index f90fdbc..6925121 100644
 +        File csFile = new File(dir.getParentFile(), "cz_sources.json");
 +        JSONObject cs = readJson(csFile);
 +        if (base != null) {
-+            Map<String, Future<Boolean>> jobs = new HashMap<>();
++            // Few questions, one at a time. A dub once found stays until it can't be played.
++            android.content.SharedPreferences st = CzStreams.state(ctx);
++            java.util.Set<String> asked = new java.util.HashSet<>();
++            int yes = 0, waiting = 0;
++            boolean stop = false;
 +            for (Pick p : order) {
-+                if (netflixCz(ids, p) != null || jobs.containsKey(p.imdb) || jobs.size() >= CZ_CHECKS_PER_REFRESH) continue;
++                if (netflixCz(ids, p) != null || asked.contains(p.imdb)) continue;
 +                JSONObject e = cs.optJSONObject(p.imdb);
-+                if (e != null && now - e.optLong("at", 0) < (e.optBoolean("cz") ? CZ_YES_MS : CZ_NO_MS)) continue;
-+                String video = p.kind.equals("series") ? p.imdb + ":1:1" : p.imdb;
-+                String type = p.kind.equals("series") ? "series" : "movie";
-+                jobs.put(p.imdb, net.submit(() -> !CzStreams.best(CzStreams.streams(base, type, video), 9999).isEmpty()));
-+            }
-+            int yes = 0, done = 0;
-+            for (Map.Entry<String, Future<Boolean>> j : jobs.entrySet()) {
++                long gone = st.getLong("gone_" + p.imdb, 0);
 +                try {
-+                    boolean cz = j.getValue().get();
-+                    cs.put(j.getKey(), new JSONObject().put("cz", cz).put("at", now));
-+                    done++;
++                    if (e != null && e.optBoolean("cz") && gone > e.optLong("at", 0)) {
++                        // chosen here, but Cineshare had no Czech version any more
++                        e = new JSONObject().put("cz", false).put("at", gone).put("v", 2);
++                        cs.put(p.imdb, e);
++                    }
++                    if (e != null && (e.optBoolean("cz") || now - e.optLong("at", 0) < (e.optInt("v") == 2 ? CZ_NO_MS : CZ_NO_OLD_MS))) continue;
++                    if (stop || asked.size() >= CzStreams.CHECKS_PER_REFRESH) { waiting++; continue; }
++                    if (!CzStreams.mayAsk(st)) { stop = true; waiting++; continue; }
++                    if (!asked.isEmpty()) Thread.sleep(CzStreams.PAUSE_MS);
++                    asked.add(p.imdb);
++                    boolean series = p.kind.equals("series");
++                    boolean cz = !CzStreams.best(CzStreams.streams(base, series ? "series" : "movie", series ? p.imdb + ":1:1" : p.imdb), 9999).isEmpty();
++                    cs.put(p.imdb, new JSONObject().put("cz", cz).put("at", now).put("v", 2));
 +                    if (cz) yes++;
-+                } catch (ExecutionException | org.json.JSONException e) {
-+                    Log.w(TAG, "Cineshare " + j.getKey() + ": " + (e.getCause() != null ? e.getCause() : e));
++                } catch (CzStreams.Refused x) {
++                    CzStreams.refused(st);
++                    stop = true;
++                    Log.w(TAG, "Cineshare refuses (" + x.getMessage() + "): no more questions for 24 h");
++                } catch (IOException | org.json.JSONException x) {
++                    stop = true;
++                    Log.w(TAG, "Cineshare " + p.imdb + ": " + x.getClass().getSimpleName());
 +                }
 +            }
-+            if (!jobs.isEmpty()) {
-+                Log.i(TAG, "Cineshare: " + done + "/" + jobs.size() + " checked, " + yes + " with a Czech dub");
-+                try { writeJson(csFile, cs); } catch (IOException e) { Log.w(TAG, "Cannot save " + csFile.getName()); }
-+            }
++            Log.i(TAG, "Cineshare: " + asked.size() + " asked, " + yes + " with a Czech dub, " + waiting + " waiting");
++            try { writeJson(csFile, cs); } catch (IOException e) { Log.w(TAG, "Cannot save " + csFile.getName()); }
 +        } else {
 +            Log.i(TAG, "Cineshare: no files/cineshare.txt, Netflix only");
          }
@@ -4701,13 +4768,8 @@ index f90fdbc..6925121 100644
 +        if (us >= 0) return us <= 3;
 +        if (de >= 0) return de <= 6;
 +        return false;
-     }
- 
--    /** The title as a pick if it streams (subscription) in India on an installed app; downloads its backdrop. */
--    private Pick accept(String key, Map<Integer, String[]> services, String tab, JSONObject o) throws Exception {
--        String kind = o.getString("_kind");
--        java.util.concurrent.Future<JSONObject> lookup = providerLookups.get(kind + o.getInt("id"));
--        JSONObject providers;
++    }
++
 +    /** US TV ratings from mildest (0) to strictest; unknown ones count as strict. */
 +    private static int usLevel(String r) {
 +        switch (r) {
@@ -4719,8 +4781,13 @@ index f90fdbc..6925121 100644
 +            case "TV-14": return 5;
 +            default: return 9;
 +        }
-+    }
-+
+     }
+ 
+-    /** The title as a pick if it streams (subscription) in India on an installed app; downloads its backdrop. */
+-    private Pick accept(String key, Map<Integer, String[]> services, String tab, JSONObject o) throws Exception {
+-        String kind = o.getString("_kind");
+-        java.util.concurrent.Future<JSONObject> lookup = providerLookups.get(kind + o.getInt("id"));
+-        JSONObject providers;
 +    /**
 +     * The Netflix id for a kids' pick from files/netflix_ids.json, "" when unknown: for picks saved before their id
 +     * was found. A small file read, on OK only.
@@ -5175,7 +5242,7 @@ index f90fdbc..6925121 100644
              keep.add(p.image.getName());
              if (p.poster != null) keep.add(p.poster.getName());
          }
-@@ -479,25 +1251,27 @@ final class Trending {
+@@ -479,25 +1262,27 @@ final class Trending {
          }
      }
  
@@ -5213,7 +5280,7 @@ index f90fdbc..6925121 100644
              try (InputStream in = c.getInputStream()) {
                  return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
              }
-@@ -510,15 +1284,22 @@ final class Trending {
+@@ -510,15 +1295,22 @@ final class Trending {
      }
  
      private static void download(String url, File to) throws IOException {

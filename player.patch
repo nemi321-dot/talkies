@@ -544,10 +544,10 @@ index 0000000..4163807
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..99e9d36
+index 0000000..f497b31
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,585 @@
+@@ -0,0 +1,611 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -744,7 +744,8 @@ index 0000000..99e9d36
 +                        mine = new JSONObject().put("title", guess);
 +                    }
 +                    for (int i = 0; i < tries; i++) {
-+                        if (gen != generation) return;
++                        if (i > 0) Thread.sleep(2000);   // not a burst of questions
++                        if (gen != generation || refused()) return;
 +                        final Ep ep = eps.get(i);
 +                        JSONArray list = i == 0 ? nextList : streams(c, base, ep.id);
 +                        JSONObject pick;
@@ -840,6 +841,7 @@ index 0000000..99e9d36
 +            JSONObject m = json(c, base + "/manifest.json");
 +            if (m == null || !hasStreams(m)) continue;
 +            for (String id : recent) {
++                if (refused()) return null;
 +                JSONArray list = streams(c, base, id + ":" + season + ":" + episode);
 +                for (int i = 0; i < list.length(); i++) {
 +                    JSONObject st = list.optJSONObject(i);
@@ -891,13 +893,36 @@ index 0000000..99e9d36
 +        return false;
 +    }
 +
++    /** Until when no addon is asked: one said we ask too much (by an error code or a lone "stream" with the message). */
++    private static volatile long refusedUntil = 0;
++    private static final java.util.regex.Pattern TOO_MANY = java.util.regex.Pattern.compile(
++            "(?i)(p[rř][ií]li[sš] mnoho|mnoho (rychl[ýy]ch )?(dotaz|po[zž]adavk)|too many|rate.?limit)");
++
++    private static boolean refused() {
++        return System.currentTimeMillis() < refusedUntil;
++    }
++
++    private static void refuse() {
++        refusedUntil = System.currentTimeMillis() + 30 * 60_000L;
++        Log.d(TAG, "next episode: the addon refuses more questions, leaving it alone for 30 min");
++    }
++
 +    private static JSONArray streams(okhttp3.OkHttpClient c, String base, String videoId) {
 +        JSONObject o = json(c, base + "/stream/series/" + Uri.encode(videoId, ":") + ".json");
 +        JSONArray a = o == null ? null : o.optJSONArray("streams");
-+        return a == null ? new JSONArray() : a;
++        if (a == null) return new JSONArray();
++        for (int i = 0; a.length() <= 2 && i < a.length(); i++) {
++            JSONObject st = a.optJSONObject(i);
++            if (st != null && TOO_MANY.matcher(text(st)).find()) {
++                refuse();
++                return new JSONArray();
++            }
++        }
++        return a;
 +    }
 +
 +    private static JSONObject json(okhttp3.OkHttpClient c, String url) {
++        if (refused()) return null;
 +        long t0 = System.currentTimeMillis();
 +        String what = url.substring(url.lastIndexOf('/') + 1);   // manifest.json or <id>.json, never the secret config
 +        try (okhttp3.Response r = c.newCall(new okhttp3.Request.Builder().url(url)
@@ -906,6 +931,7 @@ index 0000000..99e9d36
 +            if (!what.equals("manifest.json") || !r.isSuccessful())
 +                Log.d(TAG, "next episode: " + what + " -> HTTP " + r.code() + ", " + body.length() + " B, "
 +                        + (System.currentTimeMillis() - t0) + " ms");
++            if (r.code() == 429) refuse();
 +            if (!r.isSuccessful()) return null;
 +            return new JSONObject(body);
 +        } catch (Exception e) {
