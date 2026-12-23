@@ -431,7 +431,7 @@ html.tv{--tvbar:25.5vh}
       <div class="row" id="f-csfd"></div>
     </div>
     <div class="dsec"><h3>Další</h3>
-      <label class="range">Min. tip <input type="range" id="minp" min="40" max="90" step="1" value="50"><b id="minpv">50 %</b></label>
+      <label class="range">Min. tip <input type="range" id="minp" min="10" max="90" step="1" value="40"><b id="minpv">40 %</b></label>
       <label class="range">Min. hodnocení na ČSFD
         <select id="minn"><option value="0">vše</option><option value="500" selected>500+</option><option value="1000">1 000+</option><option value="3000">3 000+</option><option value="10000">10 000+</option></select></label>
       <label class="check"><input type="checkbox" id="noseq"> skrýt pokračování, kde jsem neviděl předchozí díl</label>
@@ -442,7 +442,7 @@ html.tv{--tvbar:25.5vh}
   <div class="dfoot"><button class="btn" id="resetf">Vymazat filtry</button><button class="btn primary" id="donef">Zobrazit tipy</button></div>
 </aside>
 
-<script src="data.js?v=1797886034"></script>
+<script src="data.js?v=1797987959"></script>
 <script>
 const RECS = window.RECS || [];
 RECS.forEach(r=>{r.prev=r.prev||[];r.pro=r.pro||[];r.con=r.con||[];r.sim=r.sim||[];r.future=!!r.future;r.want=!!r.want;r.spec=r.spec||null;r.news=r.news||null;r.ser=r.ser||null;r.ot=r.ot||'';if(r.mine===undefined)r.mine=null});
@@ -468,15 +468,15 @@ const MOODS = [
   ['animak','🧸 Animák pro radost', r=>has(r,'Animovaný') && !r.c.includes('Japonsko')],
   ['horor','👻 Horor', r=>has(r,'Horor')],
   ['pohodovka','☕ Pohodovka', r=>has(r,'Komedie','Rodinný','Romantický') && !has(r,'Horor','Thriller','Krimi','Válečný')],
-  ['skryte','💎 Skrytý poklad', r=>(r.n||0)<8000 && P(r)>=70],
+  ['skryte','💎 Skrytý poklad', r=>(r.n||0)<8000 && P(r)>=60],
 ];
 const DOM = ['Česko','Československo','Slovensko'];
 const isDom = r => r.c.some(c=>DOM.includes(c));
-const TABS = [['tipy','Tipy'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🎬 Režiséři'],['herci','🎭 Herci'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
+const TABS = [['tipy','Tipy'],['mimo','✨ Mimo tvůj styl'],['vyber','🎲 Vyber za mě'],['novinky','🎬 Novinky'],['rady','📺 Nové řady'],['serialy','📺 Seriály'],['zopakuj','🔁 Zopakuj si'],['dvou','👥 Ve dvou'],['rok',(window.EXTRAS&&window.EXTRAS.year?'🎁 Rok '+window.EXTRAS.year.y:'🎁 Můj rok')],['sbirky','🎬 Režiséři'],['herci','🎭 Herci'],['bond','🍸 Bondovky'],['profil','👤 Můj profil'],['trefa','📈 Trefování']];
 function toRate(){let lp={};try{lp=JSON.parse(localStorage.getItem('tvPlayed')||'{}')}catch(e){}const now=Date.now();
   return RECS.filter(r=>r.mine==null&&r.spec!=='season'&&(r.sw||(lp[r.id]&&now-lp[r.id]>3*36e5))).sort((a,b)=>String(b.sw||'').localeCompare(String(a.sw||'')))}
 if(toRate().length)TABS.push(['ohodnot','✍️ Ohodnoť'])
-const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:'all', noseq:false, periods:new Set(), type:'film', genres:new Map(), q:'', sort:'pct', minp:50, minn:500, showseen:false, limit:60, ser:null, nsrc:'all', sorig:'usa'};
+const st = {tab:'tipy', csfd:'all', noanim:false, docs:false, mood:null, origin:'all', noseq:false, periods:new Set(), type:'film', genres:new Map(), q:'', sort:'pct', minp:40, minn:500, showseen:false, limit:60, ser:null, nsrc:'all', sorig:'usa'};
 const HOSTED = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 let seen = new Set(store.get('seen',[]));
 let fb = store.get('fb',{});
@@ -503,6 +503,8 @@ if(window.claude && window.claude.use){
 
 /* ---------- scoring helpers ---------- */
 const serDown = r => !!(r.ser && fb[r.id]==null && r.spec!=='bond' && (SER.get(r.ser)||[]).some(x=>x.id!==r.id&&fb[x.id]===-1));
+// my kind of film? Only splits the tips into two lists, it is not part of the percentage
+const isOwn=r=>r.typ==null||r.typ>=50||!!r.want;
 const byP=(a,b)=>P(b)-P(a)||(b.pf||0)-(a.pf||0);
 const P = r => Math.max(0,Math.min(99,(fb[r.id]===-1?Math.round(r.pct*0.6):fb[r.id]===1?Math.min(99,Math.round(r.pct*1.15)):serDown(r)?Math.round(r.pct*0.75):r.pct)+dAdj(r)));
 const fbNote = r => [fb[r.id]===-1?'👎 −40 %':fb[r.id]===1?'👍 +15 %':serDown(r)?'👎 u jiného dílu série −25 %':'',DUEL[r.id]?`🏆 turnaj ${DUEL[r.id][0]}:${DUEL[r.id][1]} (${dAdj(r)>=0?'+':'−'}${Math.abs(dAdj(r))} %)`:''].filter(Boolean).join(' · ');
@@ -514,11 +516,11 @@ function whyHtml(r){
   if(r.enjoy==null) return `<div class="nums">Podle toho, jak hodnotíš tenhle seriál</div>${list}${links}`;
   const n=fbNote(r);
   return `<div class="calc">
-    <div class="bar2"><span>Líbilo by se ti <small>⅔</small></span><i style="--w:${r.enjoy};--c:${col(r.enjoy)}"></i><b>${r.enjoy} %</b></div>
-    <div class="bar2"><span>${typWord(r.typ).replace(/^./,c=>c.toUpperCase())} <small>⅓</small></span><i style="--w:${r.typ};--c:${col(Math.max(r.typ,30))}"></i><b>${r.typ} %</b></div>
-    <div class="eq">⅔ × ${r.enjoy} + ⅓ × ${r.typ} = <b>${r.pct} %</b>${n?` · ${n} = <b>${P(r)} %</b>`:''} · šance na 4–5★ ${r.p4??'?'} %, odhad ${num((r.st||0).toFixed(1))}★</div>
+    <div class="bar2"><span>Šance na 4–5★</span><i style="--w:${r.pct};--c:${col(r.pct)}"></i><b>${r.pct} %</b></div>
+    <div class="bar2"><span>${typWord(r.typ).replace(/^./,c=>c.toUpperCase())}</span><i style="--w:${r.typ};--c:${col(Math.max(r.typ,30))}"></i><b>${r.typ} %</b></div>
+    <div class="eq">odhad ${num((r.st||0).toFixed(1))}★${n?` · ${n} = <b>${P(r)} %</b>`:''} · „tvůj typ“ se do tipu nepočítá</div>
   </div>${list}${sim}${links}`}
-const col = p => p>=80?'var(--good)':p>=65?'#7fb24a':p>=55?'var(--warn)':'var(--bad)';
+const col = p => p>=70?'var(--good)':p>=50?'#7fb24a':p>=30?'var(--warn)':'var(--bad)';
 const csfdCol = r => r==null?'#6b7280':r>=70?'var(--accent)':r>=30?'var(--blueRate)':'#555b66';
 const typWord = t => t>=70?'výrazně tvůj typ':t>=50?'spíš tvůj typ':t>=25?'spíš ne tvůj typ':'vůbec ne tvůj typ';
 const num = x => String(x).replace('.',',');
@@ -591,7 +593,7 @@ function buildFilters(){
     c.onclick=()=>{const cur=st.genres.get(v);if(!cur)st.genres.set(v,1);else if(cur===1)st.genres.set(v,-1);else st.genres.delete(v);upd()};g.append(c)});
   opts('#f-year',PERIODS.map(([a,b])=>[a+'-'+b,a+'–'+b]),k=>st.periods.has(k),k=>st.periods.has(k)?st.periods.delete(k):st.periods.add(k));
   opts('#f-origin',[['all','Odkudkoli'],['dom','CZ / SK'],['usa','USA'],['for','Zahraniční']],k=>st.origin===k,k=>st.origin=k);
-  opts('#f-csfd',[['all','Jakékoli ČSFD'],['red','ČSFD 70 %+'],['blue','ČSFD pod 70 %']],k=>st.csfd===k,k=>{st.csfd=k;if(k==='blue'&&st.minp>40){st.minp=40;$('#minp').value=40;$('#minpv').textContent='40 %'}});
+  opts('#f-csfd',[['all','Jakékoli ČSFD'],['red','ČSFD 70 %+'],['blue','ČSFD pod 70 %']],k=>st.csfd===k,k=>{st.csfd=k;if(k==='blue'&&st.minp>25){st.minp=25;$('#minp').value=25;$('#minpv').textContent='25 %'}});
 }
 function activeList(){const a=[];
   if(st.mood)a.push([MOODS.find(m=>m[0]===st.mood)[1],()=>st.mood=null]);
@@ -602,24 +604,24 @@ function activeList(){const a=[];
   if(st.origin!=='all')a.push([{dom:'CZ / SK',usa:'USA',for:'Zahraniční'}[st.origin],()=>st.origin='all']);
   if(st.csfd!=='all')a.push([st.csfd==='red'?'ČSFD 70 %+':'ČSFD pod 70 %',()=>st.csfd='all']);
   [...st.genres].forEach(([g,v])=>a.push([(v===-1?'bez: ':'')+g,()=>st.genres.delete(g)]));
-  if(st.minp!==50)a.push(['tip '+st.minp+' %+',()=>{st.minp=50;$('#minp').value=50;$('#minpv').textContent='50 %'}]);
+  if(st.minp!==40)a.push(['tip '+st.minp+' %+',()=>{st.minp=40;$('#minp').value=40;$('#minpv').textContent='40 %'}]);
   if(st.minn!==500)a.push([st.minn?st.minn.toLocaleString('cs-CZ')+'+ hodnocení':'i málo hodnocené',()=>{st.minn=500;$('#minn').value='500'}]);
   if(st.noseq)a.push(['bez rozjetých sérií',()=>{st.noseq=false;$('#noseq').checked=false}]);
   if(st.ser)a.push(['série: '+st.serT,()=>st.ser=null]);
   if(st.showseen)a.push(['i viděné',()=>{st.showseen=false;$('#showseen').checked=false}]);
   return a}
-function renderActive(){const box=$('#active');box.innerHTML='';const a=st.tab==='tipy'?activeList():[];
+function renderActive(){const box=$('#active');box.innerHTML='';const a=st.tab==='tipy'||st.tab==='mimo'?activeList():[];
   $('#fcount').hidden=!a.length;$('#fcount').textContent=a.length;
   a.forEach(([l,off])=>{const p=document.createElement('span');p.className='pill';p.innerHTML=esc(l)+'<button aria-label="Zrušit">×</button>';p.querySelector('button').onclick=()=>{off();upd()};box.append(p)});
   if(a.length>1){const c=document.createElement('button');c.className='clear';c.textContent='Vymazat vše';c.onclick=resetFilters;box.append(c)}}
-function resetFilters(){Object.assign(st,{ser:null,csfd:'all',noanim:false,docs:false,mood:null,origin:'all',noseq:false,type:'film',minp:50,minn:500,showseen:false});st.periods.clear();st.genres.clear();
-  $('#minp').value=50;$('#minpv').textContent='50 %';$('#minn').value='500';$('#noseq').checked=false;$('#showseen').checked=false;upd()}
+function resetFilters(){Object.assign(st,{ser:null,csfd:'all',noanim:false,docs:false,mood:null,origin:'all',noseq:false,type:'film',minp:40,minn:500,showseen:false});st.periods.clear();st.genres.clear();
+  $('#minp').value=40;$('#minpv').textContent='40 %';$('#minn').value='500';$('#noseq').checked=false;$('#showseen').checked=false;upd()}
 function upd(){st.limit=60;buildFilters();render()}
 function openF(o){$('#drawer').hidden=!o;$('#scrim').hidden=!o;if(o)$('#closef').focus()}
 
 /* ---------- lists ---------- */
 const matchQ=(r,q)=>!q||(r.t+' '+(r.ot||'')+' '+r.d.join(' ')+' '+r.a.join(' ')).toLowerCase().includes(q);
-function tipsList(){const q=st.q.toLowerCase();
+function tipsList(){const q=st.q.toLowerCase();const minp=st.tab==='mimo'&&st.minp===40&&!q&&!st.ser?60:st.minp;   // outside my style: only strong tips by default
   const inc=[...st.genres].filter(x=>x[1]===1).map(x=>x[0]), exc=[...st.genres].filter(x=>x[1]===-1).map(x=>x[0]);
   const out=RECS.filter(r=>{
     if(r.mine!=null||r.y<1980||r.spec==='season') return false;
@@ -634,7 +636,8 @@ function tipsList(){const q=st.q.toLowerCase();
     if(st.origin==='for'&&isDom(r)) return false;
     if(st.origin==='usa'&&!r.c.includes('USA')) return false;
     if(st.noseq&&unseenPrev(r).length) return false;
-    if(P(r)<st.minp||(r.n||0)<st.minn) return false;
+    if(!q&&!st.ser&&isOwn(r)!==(st.tab!=='mimo')) return false;
+    if(P(r)<minp||(r.n||0)<st.minn) return false;
     if(st.type!=='all'&&r.type!==st.type) return false;
     if(!st.periods.size&&r.y<2000) return false;
     if(st.periods.size&&![...st.periods].some(k=>{const[a,b]=k.split('-').map(Number);return r.y>=a&&r.y<=b})) return false;
@@ -666,13 +669,13 @@ function groupSeasons(list){const m=new Map();
     g.future=rs.every(r=>r.future);g.y=rs[rs.length-1].y;g.u=(rs[0].u||'').replace(/\d+-[^/]*\/$/,'');
     g.pro=[...rs[0].pro,`chybí ti ${rs.length} řad${rs.length<5?'y':''}: ${ns.join(', ')}`];return g})}
 function specList(kind){const q=st.q.toLowerCase();
-  let o=RECS.filter(r=>(kind==='novinky'?(r.news&&r.type!=='serial'&&!isDoc(r)&&P(r)>=45&&(st.nsrc==='all'||r.news===st.nsrc)):kind==='serialy'?(r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=45):kind==='rady'?r.spec==='season':r.spec==='bond')&&matchQ(r,q));
+  let o=RECS.filter(r=>(kind==='novinky'?(r.news&&r.type!=='serial'&&!isDoc(r)&&P(r)>=25&&(st.nsrc==='all'||r.news===st.nsrc)):kind==='serialy'?(r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=25):kind==='rady'?r.spec==='season':r.spec==='bond')&&matchQ(r,q));
   if(kind==='rady')o=groupSeasons(o);
   o.sort(kind==='rady'?(a,b)=>(a.future-b.future)||P(b)-P(a):st.sort==='y'?(a,b)=>a.y-b.y:byP);return o}
 
 /* ---------- views ---------- */
-const HEAD={profil:['Můj divácký profil','co a jak hodnotíš na ČSFD'],tipy:['Tipy pro tebe','tip = ⅔ „líbilo by se ti“ + ⅓ „tvůj typ“'],vecer:['Co dnes večer?','tři náhodné tipy z nejlepších'],
-  novinky:['Novinky v kinech a na VOD','filmy s tipem 45 % a víc, které jsi neviděl'],serialy:['Seriály','nové seriály a tipy podle toho, co máš rád'],zopakuj:['Zopakuj si','5 náhodných zahraničních pecek, které máš za 4–5★'],rady:['Nové řady tvých seriálů','seriály, které máš za 4★ a víc'],
+const HEAD={profil:['Můj divácký profil','co a jak hodnotíš na ČSFD'],tipy:['Tipy pro tebe','filmy ve tvém stylu · tip = šance, že dáš 4–5★'],mimo:['Mimo tvůj styl, ale stojí za to','takové si běžně nevybíráš, ale podle odhadu by se ti líbily · tip = šance, že dáš 4–5★'],vecer:['Co dnes večer?','tři náhodné tipy z nejlepších'],
+  novinky:['Novinky v kinech a na VOD','filmy s tipem 25 % a víc, které jsi neviděl'],serialy:['Seriály','nové seriály a tipy podle toho, co máš rád'],zopakuj:['Zopakuj si','5 náhodných zahraničních pecek, které máš za 4–5★'],rady:['Nové řady tvých seriálů','seriály, které máš za 4★ a víc'],
   ohodnot:['Ohodnoť, co jsi viděl','viděl jsi, ale na ČSFD chybí hodnocení'],bond:['Všechny bondovky','i ty, které už máš ohodnocené'],vyber:['Vyber za mě','zeptej se Clauda, rozhodni turnajem, nebo zkus slepý tip'],dvou:['Ve dvou','filmy, které by bavily tebe i někoho dalšího'],rok:['Tvůj filmový rok','co jsi letos viděl a jak jsi hodnotil'],sbirky:['Režiséři','filmografie oblíbených režisérů – co ti chybí'],herci:['Herci','filmy oblíbených herců v hlavních rolích – co ti chybí'],trefa:['Jak model trefuje','tipy, které jsi pak ohodnotil na ČSFD']};
 function renderTabs(){const t=$('#tabs');t.innerHTML='';TABS.forEach(([k,l])=>{const b=document.createElement('button');b.className='tab'+(st.tab===k?' on':'');b.textContent=l;b.onclick=()=>go(k);t.append(b)})}
 function go(k){st.tab=k;st.limit=60;try{history.replaceState(null,'','#'+k)}catch(e){location.hash=k}renderTabs();render();window.scrollTo({top:0})}
@@ -681,8 +684,8 @@ function showList(list,emptyMsg){const g=$('#grid');g.innerHTML='';list.slice(0,
   if(list.length>st.limit){const b=document.createElement('button');b.className='btn more';b.textContent=`Zobrazit dalších ${Math.min(60,list.length-st.limit)} (zbývá ${list.length-st.limit})`;b.onclick=()=>{st.limit+=60;render()};f.append(b)}}
 function render(){
   const [h,sub]=HEAD[st.tab];$('#h1').textContent=h;renderActive();$('#panel').innerHTML='';$('#grid').innerHTML='';$('#foot').innerHTML='';
-  $('#openf').hidden=st.tab!=='tipy';
-  if(st.tab==='tipy'){const list=tipsList();$('#sub').textContent=`${list.length.toLocaleString('cs-CZ')} tipů · ${sub}`;
+  const TT=st.tab==='tipy'||st.tab==='mimo';$('#openf').hidden=!TT;
+  if(TT){const list=tipsList();$('#sub').textContent=`${list.length.toLocaleString('cs-CZ')} tipů · ${sub}`;
     let msg='Nic neodpovídá filtrům.';const q=st.q.toLowerCase();
     if(!list.length&&q){const out=RECS.filter(r=>matchQ(r,q));if(out.length){msg+=` <button class="btn" id="outside">Ukázat ${out.length} výsledků mimo filtry</button>`}}
     showList(list,msg);const ob=$('#outside');if(ob)ob.onclick=()=>showList(RECS.filter(r=>matchQ(r,q)).sort(byP),'');return}
@@ -711,10 +714,10 @@ function renderRows(){
   const hh=document.createElement('h2');hh.className='allh';hh.textContent='Všechny tipy';
   $('#panel').append(box,hh)}
 function renderSeries(){const q=st.q.toLowerCase(),p=$('#panel');
-  const nw=RECS.filter(r=>r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=45&&r.mine==null&&matchQ(r,q)).sort(byP);
+  const nw=RECS.filter(r=>r.news&&r.type==='serial'&&!isDoc(r)&&P(r)>=25&&r.mine==null&&matchQ(r,q)).sort(byP);
   const box=document.createElement('div');box.className='rows';
   if(nw.length){const sec=document.createElement('section');sec.innerHTML=`<div class="rowh"><h2>🆕 Nové seriály</h2><span>${nw.length} · letošní novinky na VOD s tipem 45 % a víc</span></div><div class="strip"></div>`;nw.forEach(r=>sec.querySelector('.strip').append(tile(r)));box.append(sec)}
-  const tips=RECS.filter(r=>r.type==='serial'&&r.spec!=='season'&&r.mine==null&&!r.news&&r.y>=2015&&!isDoc(r)&&!seen.has(r.id)&&P(r)>=50&&(st.sorig==='all'||r.c.includes('USA'))&&matchQ(r,q)).sort(byP);
+  const tips=RECS.filter(r=>r.type==='serial'&&r.spec!=='season'&&r.mine==null&&!r.news&&r.y>=2015&&!isDoc(r)&&!seen.has(r.id)&&P(r)>=40&&isOwn(r)&&(st.sorig==='all'||r.c.includes('USA'))&&matchQ(r,q)).sort(byP);
   const hd=document.createElement('div');hd.innerHTML=`<div class="rowh" style="margin-top:4px"><h2>📺 Seriály pro tebe</h2><span>${tips.length} · od roku 2015, podle seriálů, které máš rád</span></div><div class="row" style="margin-bottom:14px"></div>`;
   [['usa','USA'],['all','Odkudkoli']].forEach(([k,l])=>{const c=chip(l,st.sorig===k);c.onclick=()=>{st.sorig=k;st.limit=60;render()};hd.querySelector('.row').append(c)});
   p.append(box,hd);showList(tips,'Nic tu není.')}
@@ -767,7 +770,7 @@ function renderRewatch(draw){const all=(window.REWATCH||[]).filter(r=>!RW.only5|
   const g=$('#grid');g.innerHTML='';RW.picks.forEach(r=>g.append(rcard(r)))}
 const TN={len:0,mood:null,type:'film',old:false};
 function renderTonight(){
-  const pool=RECS.filter(r=>r.mine==null&&r.spec!=='season'&&!seen.has(r.id)&&fb[r.id]!==-1&&!isDoc(r)&&r.y>=(TN.old?1980:2000)&&(TN.type==='all'||r.type===TN.type)
+  const pool=RECS.filter(r=>r.mine==null&&r.spec!=='season'&&!seen.has(r.id)&&fb[r.id]!==-1&&isOwn(r)&&!isDoc(r)&&r.y>=(TN.old?1980:2000)&&(TN.type==='all'||r.type===TN.type)
     &&(!TN.len||(r.type==='film'&&r.len&&r.len<=TN.len))&&(!TN.mood||MOODS.find(m=>m[0]===TN.mood)[2](r))).sort(byP).slice(0,40);
   const picks=[],cand=[...pool];while(picks.length<3&&cand.length){const w=cand.map(r=>Math.max(1,P(r)-40)**2);let x=Math.random()*w.reduce((a,b)=>a+b,0),k=0;while(x>w[k]){x-=w[k];k++}picks.push(cand.splice(k,1)[0])}
   const p=$('#panel');p.innerHTML=`<div class="panel">
@@ -870,7 +873,7 @@ function renderAsk(){const p=$('#panel');const box=document.createElement('div')
 let DUEL=store.get('duel',{});
 const dAdj=r=>{const d=DUEL[r.id];return d?Math.max(-6,Math.min(6,2*(d[0]-d[1]))):0};
 const TJ={size:8,mood:null,len:0,round:null,next:[],i:0,champ:null,pool:0};
-function tjStart(){const pool=RECS.filter(r=>avail(r)&&r.type==='film'&&P(r)>=60&&(r.n||0)>=2000&&(!TJ.len||(r.len&&r.len<=TJ.len))&&(!TJ.mood||MOODS.find(m=>m[0]===TJ.mood)[2](r))).sort(byP).slice(0,48);
+function tjStart(){const pool=RECS.filter(r=>avail(r)&&isOwn(r)&&r.type==='film'&&P(r)>=60&&(r.n||0)>=2000&&(!TJ.len||(r.len&&r.len<=TJ.len))&&(!TJ.mood||MOODS.find(m=>m[0]===TJ.mood)[2](r))).sort(byP).slice(0,48);
   const c=[...pool],pick=[];let n=TJ.size;while(n>pool.length&&n>2)n/=2;while(pick.length<n&&c.length)pick.push(c.splice(Math.floor(Math.random()*c.length),1)[0]);
   TJ.round=pick.length>=2?pick:[];TJ.next=[];TJ.i=0;TJ.champ=null;TJ.pool=pool.length}
 const RN={16:'Osmifinále',8:'Čtvrtfinále',4:'Semifinále',2:'Finále'};
@@ -898,7 +901,7 @@ function renderTurnaj(){if(!TJ.round)tjStart();const p=$('#panel');const box=doc
 
 // blind tip
 const SL={r:null,open:false};
-function slNew(){const pool=RECS.filter(r=>avail(r)&&r.type==='film'&&P(r)>=65&&(r.n||0)>=3000&&r.plot).sort(byP).slice(0,150);SL.r=pool[Math.floor(Math.random()*pool.length)]||null;SL.open=false}
+function slNew(){const pool=RECS.filter(r=>avail(r)&&isOwn(r)&&r.type==='film'&&P(r)>=65&&(r.n||0)>=3000&&r.plot).sort(byP).slice(0,150);SL.r=pool[Math.floor(Math.random()*pool.length)]||null;SL.open=false}
 function mask(r,s){let o=s||'';const ws=new Set((r.t+' '+(r.ot||'')).split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>=4).map(w=>w.slice(0,Math.max(4,w.length-2))));ws.forEach(w=>{o=o.replace(new RegExp('(?<![\\p{L}\\p{N}])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'[\\p{L}\\p{N}]*','giu'),'▒▒▒')});return o}
 function renderBlind(){if(!SL.r||!avail(SL.r))slNew();const p=$('#panel');const box=document.createElement('div');box.className='panel';
   box.innerHTML=`<div class="row"><button class="btn primary" id="slopen">${SL.open?'🙈 Zase schovat':'👀 Odkrýt'}</button><button class="btn" id="slnew">🎲 Jiný slepý tip</button><span class="note">Jen děj a pár indicií, bez názvu, plakátu a herců. Vybírá se náhodně z tvých 150 nejlepších filmových tipů.</span></div>`;
@@ -1110,7 +1113,7 @@ if(TVM){
   // pick for me: blind tip + out of the bubble only, one big poster
   renderPick=function(){const p=$('#panel');if(!['slepy','pet','bublina'].includes(PK.mode))PK.mode='slepy';
     const top=document.createElement('div');top.className='row';[['slepy','🙈 Slepý tip'],['pet','🎲 Náhodných 5'],['bublina','🫧 Mimo bublinu']].forEach(([k,l])=>{const c=chip(l,PK.mode===k);c.onclick=()=>{PK.mode=k;render()};top.append(c)});p.append(top);
-    if(PK.mode==='pet'){const pool=RECS.filter(r=>avail(r)&&r.type==='film'&&P(r)>=65&&(r.n||0)>=3000&&r.plot).sort(byP).slice(0,150);
+    if(PK.mode==='pet'){const pool=RECS.filter(r=>avail(r)&&isOwn(r)&&r.type==='film'&&P(r)>=65&&(r.n||0)>=3000&&r.plot).sort(byP).slice(0,150);
       if(!PK.five||PK.five.some(r=>!avail(r))){const c=[...pool];PK.five=[];while(PK.five.length<5&&c.length)PK.five.push(c.splice(Math.floor(Math.random()*c.length),1)[0])}
       const row=document.createElement('div');row.className='tvpet';PK.five.forEach(r=>row.append(tvTile(r)));
       const nb=document.createElement('div');nb.className='row';nb.style.marginTop='18px';nb.innerHTML='<button class="btn" id="tvfive">🎲 Dalších 5</button>';
@@ -1201,5 +1204,5 @@ if(TVM){
 }
 renderTabs();buildFilters();render();renderFresh();
 </script>
-<script>addEventListener("load",()=>setTimeout(async()=>{const v=1797886172;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
+<script>addEventListener("load",()=>setTimeout(async()=>{const v=1797987996;const U=["plots.js?v="+v,"https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/plots.js?v="+v];for(const u of U){try{const r=await fetch(u);if(!r.ok)continue;const t=await r.text();const P=JSON.parse(t.slice(t.indexOf("=")+1,t.lastIndexOf(";for(")));window.TV_PLOTS=P;for(const x of window.RECS||[]){const p=P[x.id];if(p)x.plot=p}const a=document.activeElement;if(window.tvInfo&&a&&a.dataset&&a.dataset.id){const b=document.querySelector(".tvbar");if(b)b._id=null;tvInfo(+a.dataset.id)}break}catch(e){}}},400))</script></body>
 </html>
