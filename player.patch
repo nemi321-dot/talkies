@@ -1891,10 +1891,10 @@ index 0000000..8e5277d
 +}
 diff --git a/app/src/main/java/com/brouken/player/StremioUi.java b/app/src/main/java/com/brouken/player/StremioUi.java
 new file mode 100644
-index 0000000..28f5cf3
+index 0000000..3b50646
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/StremioUi.java
-@@ -0,0 +1,813 @@
+@@ -0,0 +1,823 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -2312,11 +2312,21 @@ index 0000000..28f5cf3
 +        long dur = p.getDuration();
 +        long pos = seek.seeking() ? seek.target : p.getCurrentPosition();
 +        posView.setText(fmt(pos));
-+        durView.setText(dur == C.TIME_UNSET ? "--:--:--" : fmt(dur));
++        durView.setText(dur == C.TIME_UNSET ? "--:--:--" : fmt(dur) + endsAt(p, dur - pos));
 +        playBtn.setImageResource(p.isPlaying() || (p.getPlayWhenReady() && p.getPlaybackState() == Player.STATE_BUFFERING)
 +                ? R.drawable.st_pause : R.drawable.st_play);
 +        seek.invalidate();
 +        infoView.setText(qualityInfo(p));
++    }
++
++    /** " · konec v 23:42": when the video ends if it plays on from here (while seeking: from the chosen spot). */
++    private static String endsAt(Player p, long left) {
++        if (left <= 0 || p.isCurrentMediaItemLive()) return "";
++        // hold-OK double speed is only for a moment, so it doesn't count
++        float speed = speedHeld ? speedBefore : p.getPlaybackParameters().speed;
++        java.util.Calendar c = java.util.Calendar.getInstance();
++        c.setTimeInMillis(System.currentTimeMillis() + (long) (left / Math.max(0.1f, speed)));
++        return String.format(Locale.ROOT, " · konec v %d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
 +    }
 +
 +    /** "4K · HDR10 · 23,976 fps · 45 Mbit/s · DD+ 5.1 · zesílení dialogů · vypnutí za 42 min" */
