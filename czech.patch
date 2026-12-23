@@ -6394,7 +6394,7 @@ HcmV?d00001
 
 diff --git a/ws/build.gradle b/ws/build.gradle
 new file mode 100644
-index 0000000..b0927ba
+index 0000000..2687817
 --- /dev/null
 +++ b/ws/build.gradle
 @@ -0,0 +1,56 @@
@@ -6417,8 +6417,8 @@ index 0000000..b0927ba
 +        applicationId 'cz.zkouska.webshare'
 +        minSdk 30
 +        targetSdk 33     // from 34 on, a service started after boot must declare a type and is limited
-+        versionCode 3
-+        versionName '1.2'
++        versionCode 4
++        versionName '1.3'
 +    }
 +    buildTypes {
 +        release {
@@ -6456,10 +6456,10 @@ index 0000000..b0927ba
 +afterEvaluate { tasks.named('assembleRelease') { dependsOn 'checkWs' } }
 diff --git a/ws/mac/webshare_addon.py b/ws/mac/webshare_addon.py
 new file mode 100644
-index 0000000..66f941f
+index 0000000..a1322a3
 --- /dev/null
 +++ b/ws/mac/webshare_addon.py
-@@ -0,0 +1,481 @@
+@@ -0,0 +1,485 @@
 +#!/usr/bin/env python3
 +"""
 +Webshare for Stremio, on this computer only (http://127.0.0.1:11580). The Mac twin of the Android app in ws/:
@@ -6538,6 +6538,10 @@ index 0000000..66f941f
 +    """By the name a German, Italian… dub, with neither Czech nor English mentioned."""
 +    t = set(tokens(name))
 +    return bool(t & FOREIGN) and not czech_name(name) and not t & {'en', 'eng', 'english'}
++
++
++# only a file itself: a player looking for the addon asks /play/<file>/manifest.json, and must not get the whole video
++PLAY = re.compile(r'/play/([A-Za-z0-9]{4,20})(/(?!manifest\.json$)[^/]*)?')
 +
 +
 +def english_name(name):
@@ -6839,7 +6843,7 @@ index 0000000..66f941f
 +        return out
 +
 +
-+MANIFEST = {'id': 'cz.zkouska.webshare', 'version': '1.1.0', 'name': 'Webshare (můj)',
++MANIFEST = {'id': 'cz.zkouska.webshare', 'version': '1.1.1', 'name': 'Webshare (můj)',
 +            'description': 'Filmy a seriály z vlastního účtu Webshare. Běží přímo na tomhle zařízení.',
 +            'resources': [{'name': 'stream', 'types': ['movie', 'series'], 'idPrefixes': ['tt']}], 'types': ['movie', 'series'], 'catalogs': []}
 +
@@ -6894,7 +6898,7 @@ index 0000000..66f941f
 +        m = re.match(r'/stream/(movie|series)/([^/]+)\.json$', path)
 +        if m:
 +            return self.reply(200, json.dumps(streams(m.group(2)), ensure_ascii=False), **cors)
-+        m = re.match(r'/play/([A-Za-z0-9]{4,20})(/.*)?$', path)
++        m = PLAY.fullmatch(path)
 +        if m:
 +            try:
 +                return self.reply(302, Location=link(m.group(1)), Cache_Control='no-store')
@@ -6988,7 +6992,7 @@ index 0000000..781ce4e
 +</manifest>
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Addon.java b/ws/src/main/java/cz/zkouska/webshare/Addon.java
 new file mode 100644
-index 0000000..588af24
+index 0000000..fc580d2
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Addon.java
 @@ -0,0 +1,304 @@
@@ -7290,7 +7294,7 @@ index 0000000..588af24
 +
 +    static String manifest() throws JSONException {
 +        JSONArray types = new JSONArray().put("movie").put("series");
-+        return new JSONObject().put("id", "cz.zkouska.webshare").put("version", "1.1.0").put("name", "Webshare (můj)")
++        return new JSONObject().put("id", "cz.zkouska.webshare").put("version", "1.1.1").put("name", "Webshare (můj)")
 +                .put("description", "Filmy a seriály z vlastního účtu Webshare. Běží přímo na tomhle zařízení.")
 +                .put("resources", new JSONArray().put(new JSONObject().put("name", "stream").put("types", types).put("idPrefixes", new JSONArray().put("tt"))))
 +                .put("types", types).put("catalogs", new JSONArray()).toString();
@@ -7467,7 +7471,7 @@ index 0000000..aad06fa
 +}
 diff --git a/ws/src/main/java/cz/zkouska/webshare/ServerService.java b/ws/src/main/java/cz/zkouska/webshare/ServerService.java
 new file mode 100644
-index 0000000..1ce9a42
+index 0000000..92e4b62
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/ServerService.java
 @@ -0,0 +1,126 @@
@@ -7501,7 +7505,7 @@ index 0000000..1ce9a42
 +/** The addon's small web server. It listens on 127.0.0.1 only, so nothing outside this device reaches it. */
 +public class ServerService extends Service {
 +    static volatile boolean running;
-+    private static final Pattern STREAM = Pattern.compile("/stream/(movie|series)/([^/]+)\\.json"), PLAY = Pattern.compile("/play/([A-Za-z0-9]{4,20})(/.*)?");
++    private static final Pattern STREAM = Pattern.compile("/stream/(movie|series)/([^/]+)\\.json");
 +    private ServerSocket server;
 +    private ExecutorService pool;
 +
@@ -7575,7 +7579,7 @@ index 0000000..1ce9a42
 +            else if (first[0].equals("OPTIONS")) send(s, head, "204 No Content", cors, "");
 +            else if (path.equals("/manifest.json")) send(s, head, "200 OK", cors, Addon.manifest());
 +            else if ((m = STREAM.matcher(path)).matches()) send(s, head, "200 OK", cors, addon.streams(m.group(2)));
-+            else if ((m = PLAY.matcher(path)).matches()) {
++            else if ((m = Ws.PLAY.matcher(path)).matches()) {
 +                try {
 +                    send(s, head, "302 Found", "Location: " + addon.link(m.group(1)) + "\r\nCache-Control: no-store\r\n", "");
 +                } catch (IOException e) {
@@ -7599,10 +7603,10 @@ index 0000000..1ce9a42
 +}
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Ws.java b/ws/src/main/java/cz/zkouska/webshare/Ws.java
 new file mode 100644
-index 0000000..6d19e61
+index 0000000..41d4527
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Ws.java
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,369 @@
 +package cz.zkouska.webshare;
 +
 +import org.w3c.dom.Element;
@@ -7914,6 +7918,9 @@ index 0000000..6d19e61
 +        List<String> t = tokens(name);
 +        return !java.util.Collections.disjoint(t, FOREIGN) && !czechName(name) && java.util.Collections.disjoint(t, Arrays.asList("en", "eng", "english"));
 +    }
++
++    /** Only a file itself: a player looking for the addon asks /play/<file>/manifest.json, and must not get the whole video. */
++    static final Pattern PLAY = Pattern.compile("/play/([A-Za-z0-9]{4,20})(/(?!manifest\\.json$)[^/]*)?");
 +
 +    static boolean englishName(String name) {
 +        String s = String.join(" ", tokens(name))
@@ -8247,10 +8254,10 @@ HcmV?d00001
 
 diff --git a/ws/test/WsTest.java b/ws/test/WsTest.java
 new file mode 100644
-index 0000000..b027101
+index 0000000..7480d38
 --- /dev/null
 +++ b/ws/test/WsTest.java
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,34 @@
 +package cz.zkouska.webshare;
 +
 +import java.nio.file.Files;
@@ -8273,6 +8280,7 @@ index 0000000..b027101
 +                case "epis": got = Ws.isEpisode(name, t, a, b) ? 1 : 0; break;
 +                case "czna": got = Ws.czechName(name) ? 1 : 0; break;
 +                case "engn": got = Ws.englishName(name) ? 1 : 0; break;
++                case "play": got = Ws.PLAY.matcher(name).matches() ? 1 : 0; break;
 +                case "forn": got = Ws.foreignName(name) ? 1 : 0; break;
 +                case "levl": got = Ws.nameLevel(name); break;
 +                default: got = Ws.md5crypt(t.get(0), t.get(1)).equals(name) ? 1 : 0;
@@ -8286,10 +8294,10 @@ index 0000000..b027101
 +}
 diff --git a/ws/test/cases.tsv b/ws/test/cases.tsv
 new file mode 100644
-index 0000000..e8dd6dd
+index 0000000..38be3dd
 --- /dev/null
 +++ b/ws/test/cases.tsv
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,42 @@
 +film	1	Kaskadér|The Fall Guy	2024	0	The Fall Guy.2024.CZ.2160p.DV.WebDL.kom.mkv
 +film	1	Kaskadér|The Fall Guy	2024	0	Kaskadér.The.Fall.Guy.2024.1080p.WEBrip.DD 5.1.CZdabing.mkv
 +film	0	Kaskadér|The Fall Guy	2024	0	The.Fall.Guy.2024.HDCAM.c1nem4.x264-SUNSCREEN.mkv
@@ -8326,12 +8334,18 @@ index 0000000..e8dd6dd
 +forn	0	-	0	0	Gladiátor 2000 CZ (7GB).mkv
 +engn	1	-	0	0	Breaking Bad (2008) - S05E16 - Felina CZ EN 1080p (Artard).mkv
 +engn	0	-	0	0	Friends.S02E03.eng.sub.mkv
++play	1	-	0	0	/play/abc123XYZ/Friends S02E03.mkv
++play	1	-	0	0	/play/abc123XYZ
++play	0	-	0	0	/play/abc123XYZ/manifest.json
++play	0	-	0	0	/play/manifest.json
++play	0	-	0	0	/play/abc123XYZ/stream/series/tt0108778:2:4.json
++play	0	-	0	0	/play/abc123XYZ/x/manifest.json
 diff --git a/ws/test/check.py b/ws/test/check.py
 new file mode 100644
-index 0000000..bb9d632
+index 0000000..a1ca803
 --- /dev/null
 +++ b/ws/test/check.py
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,17 @@
 +import os, sys
 +sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mac'))
 +import webshare_addon as w
@@ -8342,6 +8356,7 @@ index 0000000..bb9d632
 +    got = w.is_film(name, t, a) if k == 'film' else w.is_episode(name, t, a, b) if k == 'epis' else w.czech_name(name) if k == 'czna' \
 +        else w.foreign_name(name) if k == 'forn' \
 +        else w.english_name(name) if k == 'engn' \
++        else w.PLAY.fullmatch(name) is not None if k == 'play' \
 +        else w.name_level(name) if k == 'levl' else w.md5crypt(t[0], t[1]) == name
 +    if int(got) != int(want):
 +        bad += 1
