@@ -6475,10 +6475,10 @@ index 0000000..5da53c3
 +</manifest>
 diff --git a/ws/src/main/java/cz/zkouska/webshare/MainActivity.java b/ws/src/main/java/cz/zkouska/webshare/MainActivity.java
 new file mode 100644
-index 0000000..f7872a7
+index 0000000..fcfd518
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/MainActivity.java
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,226 @@
 +package cz.zkouska.webshare;
 +
 +import android.app.Activity;
@@ -6529,6 +6529,9 @@ index 0000000..f7872a7
 +    protected void onCreate(Bundle b) {
 +        super.onCreate(b);
 +        prefs = getSharedPreferences("ws", MODE_PRIVATE);
++        // The login name can be handed over at the first start (adb: --es user …), so it is never in the code.
++        String given = getIntent().getStringExtra("user");
++        if (given != null) prefs.edit().putString("user", given).apply();
 +        ScrollView scroll = new ScrollView(this);
 +        scroll.setBackgroundColor(0xFF0E1117);
 +        page = new LinearLayout(this);
@@ -6569,7 +6572,8 @@ index 0000000..f7872a7
 +        }));
 +        status = label("", 18);
 +        page.addView(status);
-+        user.requestFocus();
++        user.setText(prefs.getString("user", ""));
++        (user.length() > 0 ? pass : user).requestFocus();
 +    }
 +
 +    private void showFilms(String message) {
@@ -6595,7 +6599,7 @@ index 0000000..f7872a7
 +        results = new LinearLayout(this);
 +        results.setOrientation(LinearLayout.VERTICAL);
 +        page.addView(results);
-+        page.addView(button("Odhlásit", v -> { if (!busy) { prefs.edit().clear().apply(); showLogin(); } }));
++        page.addView(button("Odhlásit", v -> { if (!busy) { prefs.edit().remove("token").apply(); showLogin(); } }));
 +        row.getChildAt(0).requestFocus();
 +    }
 +
