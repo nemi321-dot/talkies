@@ -5741,7 +5741,7 @@ index a29b4fd..2ffadbe 100755
    echo "Usage: ./set-region.sh XX | --remove"; exit 1
  fi
 diff --git a/settings.gradle b/settings.gradle
-index fea294f..e635033 100644
+index fea294f..221b31d 100644
 --- a/settings.gradle
 +++ b/settings.gradle
 @@ -4,4 +4,4 @@ dependencyResolutionManagement {
@@ -5749,7 +5749,7 @@ index fea294f..e635033 100644
  }
  rootProject.name = "Talkies"
 -include ':app'
-+include ':app', ':tip'
++include ':app', ':tip', ':ws'
 diff --git a/tip/build.gradle b/tip/build.gradle
 new file mode 100644
 index 0000000..8114fef
@@ -6383,3 +6383,1060 @@ mq7ON-5QyvnNoR#x|JeQ=RCmi{;_(M&ItEWyKbLh*2~7af1ACkR
 literal 0
 HcmV?d00001
 
+diff --git a/ws/build.gradle b/ws/build.gradle
+new file mode 100644
+index 0000000..9582b5d
+--- /dev/null
++++ b/ws/build.gradle
+@@ -0,0 +1,56 @@
++plugins { id 'com.android.application' }
++
++android {
++    signingConfigs {
++        // One fixed key for every CI build, so new builds install over old ones and keep their settings.
++        fixed {
++            storeFile rootProject.file('release.keystore')
++            storeType 'pkcs12'
++            storePassword 'talkies'
++            keyAlias 'talkies'
++            keyPassword 'talkies'
++        }
++    }
++    namespace 'cz.zkouska.webshare'
++    compileSdk 35
++    defaultConfig {
++        applicationId 'cz.zkouska.webshare'
++        minSdk 30
++        targetSdk 35
++        versionCode 1
++        versionName '1.0'
++    }
++    buildTypes {
++        release {
++            minifyEnabled true
++            shrinkResources true
++            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
++            signingConfig signingConfigs.fixed
++        }
++    }
++    compileOptions {
++        sourceCompatibility JavaVersion.VERSION_17
++        targetCompatibility JavaVersion.VERSION_17
++    }
++    lint { abortOnError false; checkReleaseBuilds false }
++}
++
++// The CI uploads app/build/outputs/apk/release/*.apk, so the TV app's APK goes there too.
++tasks.register('copyWsApk', Copy) {
++    from layout.buildDirectory.dir('outputs/apk/release')
++    include '*.apk'
++    into rootProject.file('app/build/outputs/apk/release')
++    rename { 'webshare-zkouska.apk' }
++}
++afterEvaluate {
++    tasks.named('assembleRelease') { finalizedBy 'copyWsApk' }
++    // Copy only after the launcher's own APK is done, so the two never write that folder at the same time.
++    tasks.named('copyWsApk') { mustRunAfter ':tip:copyTipApk', ':app:assembleRelease', ':app:createReleaseApkListingFileRedirect', ':app:packageRelease' }
++}
++
++// The logic is plain Java, so the build runs its checks (password hash, picking the right film) before packaging.
++tasks.register('checkWs', Exec) {
++    workingDir projectDir
++    commandLine 'sh', '-c', 'mkdir -p build/check && javac -encoding UTF-8 -d build/check src/main/java/cz/zkouska/webshare/Ws.java test/WsTest.java && java -cp build/check cz.zkouska.webshare.WsTest'
++}
++afterEvaluate { tasks.named('assembleRelease') { dependsOn 'checkWs' } }
+diff --git a/ws/src/main/AndroidManifest.xml b/ws/src/main/AndroidManifest.xml
+new file mode 100644
+index 0000000..5da53c3
+--- /dev/null
++++ b/ws/src/main/AndroidManifest.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-feature android:name="android.software.leanback" android:required="false" />
++    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
++    <application
++        android:label="Webshare zkouška"
++        android:allowBackup="false"
++        android:usesCleartextTraffic="false"
++        android:icon="@drawable/icon"
++        android:banner="@drawable/banner"
++        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
++        <activity android:name=".MainActivity" android:exported="true"
++            android:screenOrientation="landscape" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
++            </intent-filter>
++        </activity>
++    </application>
++</manifest>
+diff --git a/ws/src/main/java/cz/zkouska/webshare/MainActivity.java b/ws/src/main/java/cz/zkouska/webshare/MainActivity.java
+new file mode 100644
+index 0000000..f7872a7
+--- /dev/null
++++ b/ws/src/main/java/cz/zkouska/webshare/MainActivity.java
+@@ -0,0 +1,222 @@
++package cz.zkouska.webshare;
++
++import android.app.Activity;
++import android.content.ActivityNotFoundException;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.graphics.Color;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.InputType;
++import android.util.Log;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.Button;
++import android.widget.EditText;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import java.io.IOException;
++import java.util.List;
++import java.util.Locale;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/**
++ * A trial: signs in to Webshare, finds one film and plays it in our player. The password is typed here and never
++ * stored or logged; only the session token is kept, in the app's private settings.
++ */
++public class MainActivity extends Activity {
++    private static final String TAG = "WebshareZkouska";
++    private static final Object[][] FILMS = {
++            {"Kaskadér", "The Fall Guy", 2024}, {"Gladiátor", "Gladiator", 2000}, {"Věc", "The Thing", 1982}, {"Menu", "The Menu", 2022}};
++
++    private final Handler ui = new Handler(Looper.getMainLooper());
++    private final ExecutorService net = Executors.newSingleThreadExecutor();
++    private SharedPreferences prefs;
++    private LinearLayout page, results;
++    private TextView status;
++    private boolean busy;
++
++    private interface Job { void run() throws IOException; }
++
++    @Override
++    protected void onCreate(Bundle b) {
++        super.onCreate(b);
++        prefs = getSharedPreferences("ws", MODE_PRIVATE);
++        ScrollView scroll = new ScrollView(this);
++        scroll.setBackgroundColor(0xFF0E1117);
++        page = new LinearLayout(this);
++        page.setOrientation(LinearLayout.VERTICAL);
++        page.setPadding(dp(48), dp(32), dp(48), dp(32));
++        scroll.addView(page);
++        setContentView(scroll);
++        if (token().isEmpty()) showLogin(); else showFilms("Přihlášeno.");
++    }
++
++    @Override
++    protected void onDestroy() {
++        net.shutdownNow();
++        super.onDestroy();
++    }
++
++    private String token() { return prefs.getString("token", ""); }
++
++    private void showLogin() {
++        page.removeAllViews();
++        page.addView(label("Přihlášení k Webshare", 26));
++        page.addView(label("Heslo zůstane jen tady: aplikace ho neukládá a Webshare posílá jen jeho otisk.", 15));
++        EditText user = field("Uživatelské jméno nebo e-mail", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
++        EditText pass = field("Heslo", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
++        page.addView(user);
++        page.addView(pass);
++        page.addView(button("Přihlásit", v -> {
++            String u = user.getText().toString().trim(), p = pass.getText().toString();
++            if (u.isEmpty() || p.isEmpty()) { status.setText("Vyplň jméno i heslo."); return; }
++            work("Přihlašuji…", () -> {
++                String t = Ws.login(u, p);
++                if (t.isEmpty()) throw new IOException("Webshare nevrátil přihlášení");
++                String account = Ws.account(t);
++                prefs.edit().putString("token", t).apply();
++                Log.i(TAG, "login ok, " + (account.startsWith("VIP") ? "VIP" : "no VIP"));
++                ui.post(() -> { pass.setText(""); showFilms("Přihlášeno, " + account + "."); });
++            });
++        }));
++        status = label("", 18);
++        page.addView(status);
++        user.requestFocus();
++    }
++
++    private void showFilms(String message) {
++        page.removeAllViews();
++        page.addView(label("Zkouška Webshare", 26));
++        LinearLayout row = new LinearLayout(this);
++        for (Object[] f : FILMS) row.addView(button(f[0] + " (" + f[2] + ")", v -> search((String) f[0], (String) f[1], (Integer) f[2])));
++        page.addView(row);
++        LinearLayout own = new LinearLayout(this);
++        EditText title = field("Jiný film: název", InputType.TYPE_CLASS_TEXT), orig = field("Původní název (nemusí být)", InputType.TYPE_CLASS_TEXT),
++                year = field("Rok", InputType.TYPE_CLASS_NUMBER);
++        own.addView(title, new LinearLayout.LayoutParams(0, -2, 3));
++        own.addView(orig, new LinearLayout.LayoutParams(0, -2, 3));
++        own.addView(year, new LinearLayout.LayoutParams(0, -2, 1));
++        own.addView(button("Najít", v -> {
++            String t = title.getText().toString().trim(), o = orig.getText().toString().trim(), y = year.getText().toString().trim();
++            if (t.isEmpty() || !y.matches("(19|20)\\d\\d")) { status.setText("Napiš název a rok."); return; }
++            search(t, o.isEmpty() ? t : o, Integer.parseInt(y));
++        }));
++        page.addView(own);
++        status = label(message, 18);
++        page.addView(status);
++        results = new LinearLayout(this);
++        results.setOrientation(LinearLayout.VERTICAL);
++        page.addView(results);
++        page.addView(button("Odhlásit", v -> { if (!busy) { prefs.edit().clear().apply(); showLogin(); } }));
++        row.getChildAt(0).requestFocus();
++    }
++
++    private void search(String cz, String orig, int year) {
++        if (busy) return;
++        results.removeAllViews();
++        long from = System.currentTimeMillis();
++        work("Hledám " + cz + "…", () -> {
++            List<Ws.Item> found = Ws.find(cz, orig, year);
++            long ms = System.currentTimeMillis() - from;
++            Log.i(TAG, "search: " + found.size() + " files in " + ms + " ms");
++            ui.post(() -> {
++                int czech = 0;
++                for (Ws.Item x : found) {
++                    if (x.czech > 0) czech++;
++                    Button b = button((x.czech == 2 ? "🇨🇿 " : x.czech == 1 ? "🇨🇿? " : "– ") + describe(x), v -> play(x, cz));
++                    b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
++                    results.addView(b, new LinearLayout.LayoutParams(-1, -2));
++                }
++                status.setText(found.isEmpty() ? cz + ": nic správného jsem nenašel."
++                        : String.format(Locale.ROOT, "%s: %d souborů, česky %d, za %.1f s. První je nejlepší, OK ho pustí.", cz, found.size(), czech, ms / 1000f));
++                if (results.getChildCount() > 0) results.getChildAt(0).requestFocus();
++            });
++        });
++    }
++
++    private static String describe(Ws.Item x) {
++        String res = new String[]{"?", "SD", "720p", "1080p", "4K"}[x.level()];
++        return res + " · " + String.join(", ", x.tracks) + " · " + (x.minutes > 0 ? x.minutes + " min · " : "")
++                + String.format(Locale.ROOT, "%.1f GB", x.size / 1e9) + "\n" + x.name;
++    }
++
++    private void play(Ws.Item x, String title) {
++        work("Beru odkaz…", () -> {
++            String url = Ws.link(token(), x.ident);
++            if (!url.startsWith("https://")) throw new IOException("Webshare nevrátil odkaz");
++            Log.i(TAG, "link ok");   // never the address: it carries the account's right to download
++            ui.post(() -> {
++                try {
++                    startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*")
++                            .setClassName("com.brouken.player.titulky", "com.brouken.player.PlayerActivity")
++                            .putExtra("title", title));
++                    status.setText("Odkaz mám, pouštím přehrávač.");
++                } catch (ActivityNotFoundException e) {
++                    status.setText("Přehrávač tu není nainstalovaný.");
++                }
++            });
++        });
++    }
++
++    /** One job at a time; whatever goes wrong is shown in Webshare's own words. */
++    private void work(String message, Job job) {
++        if (busy) return;
++        busy = true;
++        status.setText(message);
++        net.execute(() -> {
++            String error = null;
++            try {
++                job.run();
++            } catch (Ws.Refused e) {
++                error = "Webshare odmítl: " + e.getMessage() + " (" + e.code + ")";
++                Log.w(TAG, "refused " + e.code);
++            } catch (IOException e) {
++                error = "Nepovedlo se: " + e.getMessage();
++                Log.w(TAG, "failed " + e.getClass().getSimpleName());
++            }
++            String text = error;
++            ui.post(() -> { busy = false; if (text != null) status.setText(text); });
++        });
++    }
++
++    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
++
++    private TextView label(String text, int size) {
++        TextView t = new TextView(this);
++        t.setText(text);
++        t.setTextSize(size);
++        t.setTextColor(Color.WHITE);
++        t.setPadding(dp(4), dp(8), dp(4), dp(8));
++        return t;
++    }
++
++    private EditText field(String hint, int type) {
++        EditText e = new EditText(this);
++        e.setHint(hint);
++        e.setInputType(type);
++        e.setSingleLine(true);
++        e.setTextSize(18);
++        e.setSaveEnabled(false);
++        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
++        return e;
++    }
++
++    private Button button(String text, View.OnClickListener l) {
++        Button b = new Button(this);
++        b.setText(text);
++        b.setAllCaps(false);
++        b.setTextSize(16);
++        b.setOnClickListener(l);
++        b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        b.setOnFocusChangeListener((v, on) -> v.setBackgroundTintList(android.content.res.ColorStateList.valueOf(on ? 0xFF2F81F7 : 0xFF30363D)));
++        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF30363D));
++        return b;
++    }
++}
+diff --git a/ws/src/main/java/cz/zkouska/webshare/Ws.java b/ws/src/main/java/cz/zkouska/webshare/Ws.java
+new file mode 100644
+index 0000000..33f9bdb
+--- /dev/null
++++ b/ws/src/main/java/cz/zkouska/webshare/Ws.java
+@@ -0,0 +1,276 @@
++package cz.zkouska.webshare;
++
++import org.w3c.dom.Element;
++import org.w3c.dom.Node;
++import org.w3c.dom.NodeList;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.net.URLEncoder;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.text.Normalizer;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/** Webshare's public API (webshare.cz/apidoc) and the choice of the right file. Plain Java: the build tests it. */
++final class Ws {
++    private Ws() { }
++
++    /** Webshare refused; the message is its own. */
++    static final class Refused extends IOException {
++        final String code;
++        Refused(String code, String message) { super(message); this.code = code; }
++    }
++
++    static final class Item {
++        String ident, name;
++        long size;
++        int width, height, minutes, channels;
++        /** 2 = a Czech sound track, 1 = Czech by the name only, 0 = not Czech. */
++        int czech;
++        List<String> tracks = new ArrayList<>();
++
++        int level() {
++            if (width >= 3000 || height >= 1800) return 4;
++            if (width >= 1800 || height >= 1000) return 3;
++            if (width >= 1200 || height >= 700) return 2;
++            return width > 0 ? 1 : nameLevel(name);
++        }
++    }
++
++    // ---- API ----
++
++    private static long last;
++
++    private static Element call(String method, String... args) throws IOException {
++        synchronized (Ws.class) {   // one question at a time, never in a burst
++            long wait = last + 600 - System.currentTimeMillis();
++            if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException e) { throw new IOException("Přerušeno"); }
++            last = System.currentTimeMillis();
++        }
++        StringBuilder body = new StringBuilder();
++        for (int i = 0; i < args.length; i += 2)
++            body.append(i > 0 ? "&" : "").append(args[i]).append('=').append(URLEncoder.encode(args[i + 1], "UTF-8"));
++        HttpURLConnection c = (HttpURLConnection) new URL("https://webshare.cz/api/" + method + "/").openConnection();
++        c.setConnectTimeout(15_000);
++        c.setReadTimeout(30_000);
++        c.setRequestMethod("POST");
++        c.setDoOutput(true);
++        c.setRequestProperty("Accept", "text/xml; charset=UTF-8");
++        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
++        try {
++            c.getOutputStream().write(body.toString().getBytes(StandardCharsets.UTF_8));
++            int http = c.getResponseCode();
++            if (http != 200) throw new Refused("HTTP " + http, http == 429 ? "Příliš mnoho dotazů" : "Webshare vrátil chybu");
++            ByteArrayOutputStream out = new ByteArrayOutputStream();
++            try (InputStream in = c.getInputStream()) {
++                byte[] b = new byte[16384];
++                for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
++            }
++            Element r;
++            try {
++                r = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
++                        .parse(new ByteArrayInputStream(out.toByteArray())).getDocumentElement();
++            } catch (Exception e) {
++                throw new IOException("Nečitelná odpověď Webshare");
++            }
++            if (!"OK".equals(text(r, "status"))) throw new Refused(text(r, "code"), text(r, "message"));
++            return r;
++        } finally {
++            c.disconnect();
++        }
++    }
++
++    /** The session token. The password itself is neither kept nor sent, only its digest, as the API asks. */
++    static String login(String user, String password) throws IOException {
++        String salt = text(call("salt", "username_or_email", user), "salt");
++        return text(call("login", "username_or_email", user, "password", digest(password, salt), "keep_logged_in", "1"), "token");
++    }
++
++    /** "VIP do …" or that the account has none. */
++    static String account(String token) throws IOException {
++        Element r = call("user_data", "wst", token);
++        return "1".equals(text(r, "vip")) ? "VIP do " + text(r, "vip_until") : "účet bez VIP";
++    }
++
++    static String link(String token, String ident) throws IOException {
++        return text(call("file_link", "ident", ident, "download_type", "video_stream", "force_https", "1", "wst", token), "link");
++    }
++
++    /** The files of this film, Czech and best first; looks closer at six at most. */
++    static List<Item> find(String cz, String orig, int year) throws IOException {
++        List<Item> ok = new ArrayList<>();
++        Set<String> seen = new HashSet<>();
++        for (String title : tokens(cz).equals(tokens(orig)) ? new String[]{cz} : new String[]{cz, orig}) {
++            NodeList files = call("search", "what", title + " " + year, "category", "video", "sort", "", "limit", "60", "offset", "0")
++                    .getElementsByTagName("file");
++            for (int i = 0; i < files.getLength(); i++) {
++                Element f = (Element) files.item(i);
++                Item x = new Item();
++                x.ident = text(f, "ident");
++                x.name = text(f, "name");
++                x.size = number(text(f, "size"));
++                if ("1".equals(text(f, "password")) || !matches(x.name, cz, orig, year)) continue;
++                if (seen.add("" + x.size)) ok.add(x);
++            }
++        }
++        ok.sort((a, b) -> {
++            int c = Boolean.compare(czechName(b.name), czechName(a.name));
++            if (c == 0) c = nameLevel(b.name) - nameLevel(a.name);
++            return c != 0 ? c : Long.compare(b.size, a.size);
++        });
++        List<Item> out = new ArrayList<>();
++        for (Item x : ok.subList(0, Math.min(6, ok.size()))) {
++            Element r;
++            try {
++                r = call("file_info", "ident", x.ident);
++            } catch (Refused e) {
++                if (e.code.startsWith("FILE_INFO")) continue;   // this file is gone; anything else stops the search
++                throw e;
++            }
++            if ("0".equals(text(r, "available"))) continue;
++            x.width = (int) number(text(r, "width"));
++            x.height = (int) number(text(r, "height"));
++            x.minutes = (int) (number(text(r, "length")) / 60);
++            NodeList audio = r.getElementsByTagName("audio");
++            boolean unknown = true;
++            if (audio.getLength() > 0) {
++                NodeList streams = ((Element) audio.item(0)).getElementsByTagName("stream");
++                for (int i = 0; i < streams.getLength(); i++) {
++                    Element s = (Element) streams.item(i);
++                    String lang = text(s, "language").toUpperCase(Locale.ROOT);
++                    int ch = (int) number(text(s, "channels"));
++                    x.tracks.add((lang.isEmpty() ? "?" : lang) + " " + (ch == 6 ? "5.1" : ch == 8 ? "7.1" : ch + ".0"));
++                    boolean czech = lang.equals("CZE") || lang.equals("CES") || lang.equals("CZ");
++                    if (czech) { x.czech = 2; x.channels = Math.max(x.channels, ch); }
++                    if (!lang.isEmpty() && !lang.equals("UND")) unknown = false;
++                }
++            }
++            if (x.czech == 0 && unknown && czechName(x.name)) x.czech = 1;
++            out.add(x);
++        }
++        out.sort((a, b) -> a.czech != b.czech ? b.czech - a.czech : a.level() != b.level() ? b.level() - a.level()
++                : (a.channels >= 6) != (b.channels >= 6) ? (b.channels >= 6 ? 1 : -1) : Long.compare(b.size, a.size));
++        return out;
++    }
++
++    private static String text(Element parent, String tag) {
++        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling())
++            if (tag.equals(n.getNodeName())) return n.getTextContent() == null ? "" : n.getTextContent().trim();
++        return "";
++    }
++
++    private static long number(String s) {
++        try { return (long) Double.parseDouble(s); } catch (NumberFormatException e) { return 0; }
++    }
++
++    // ---- names ----
++
++    private static final Set<String> AFTER_TITLE = new HashSet<>(Arrays.asList(("cz cze czech cesky ceska dab dabing czdab czdabing dub sk svk en eng"
++            + " multi hd fullhd full uhd 4k uhdr hdr hdr10 dv web webrip webdl bluray brrip bdrip dvdrip dvd hdrip remux x264 x265 h264 h265 hevc avc"
++            + " xvid divx aac ac3 dts extended remastered unrated directors final novinka top by komedie akcni drama horor thriller film titulky tit").split(" ")));
++    private static final Pattern EXT = Pattern.compile("(?i)(\\.(avi|mkv|mp4|m4v|ts|mov|wmv))+$");
++    private static final Pattern BAD = Pattern.compile("(?i)(?<![a-z0-9])(s\\d\\d?\\s?e\\d\\d?|\\d{1,2}x\\d\\d|cd\\s?[12]|sample|trailer|3d|h-?sbs|sbs|h-?ou"
++            + "|cam|hdcam|camrip|ts|hdts|telesync)(?![a-z0-9])");
++    private static final Pattern YEAR = Pattern.compile("(19|20)\\d\\d");
++
++    static List<String> tokens(String s) {
++        String t = Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
++        List<String> out = new ArrayList<>();
++        Matcher m = Pattern.compile("[a-z0-9]+").matcher(t);
++        while (m.find()) out.add(m.group());
++        return out;
++    }
++
++    private static boolean starts(List<String> name, List<String> title) {
++        return !title.isEmpty() && name.size() >= title.size() && name.subList(0, title.size()).equals(title);
++    }
++
++    /** The name is this very film: it starts with its title(s), then comes the year (±1) or technical words. */
++    static boolean matches(String name, String cz, String orig, int year) {
++        name = EXT.matcher(name).replaceAll("");
++        if (BAD.matcher(name).find()) return false;
++        List<String> a = tokens(cz), b = tokens(orig), rest = tokens(name);
++        List<String> first = a.size() >= b.size() ? a : b, second = first == a ? b : a;
++        boolean hit = false;
++        while (true) {
++            if (starts(rest, first)) { rest = rest.subList(first.size(), rest.size()); hit = true; continue; }
++            if (starts(rest, second)) { rest = rest.subList(second.size(), rest.size()); hit = true; continue; }
++            if (hit && rest.size() > 1 && Arrays.asList("aka", "the", "a").contains(rest.get(0))) {
++                List<String> next = rest.subList(1, rest.size());
++                if (starts(next, first) || starts(next, second)) { rest = next; continue; }
++            }
++            break;
++        }
++        if (!hit || rest.isEmpty()) return false;
++        boolean right = false;
++        for (String t : rest) if (YEAR.matcher(t).matches() && Math.abs(Integer.parseInt(t) - year) <= 1) right = true;
++        String n = rest.get(0);
++        return right && (YEAR.matcher(n).matches() || AFTER_TITLE.contains(n) || n.matches("\\d{3,4}p"));
++    }
++
++    static boolean czechName(String name) {
++        String s = String.join(" ", tokens(name))
++                .replaceAll("\\b(cz|cesk\\w*)\\s?(tit\\w*|sub\\w*)\\b|\\b(tit\\w*|sub\\w*)\\s?(cz|cesk\\w*)\\b", " ");
++        return Pattern.compile("\\b(cz|cze|czech|cesk[yaei]\\w*|czdab\\w*|dabing|dab)\\b").matcher(s).find();
++    }
++
++    static int nameLevel(String name) {
++        String s = " " + String.join(" ", tokens(name)) + " ";
++        return s.matches(".* (2160p|4k|uhd|uhdr) .*") ? 4 : s.matches(".* (1080p|fullhd|fhd|full hd) .*") ? 3 : s.contains(" 720p ") ? 2 : 1;
++    }
++
++    // ---- SHA1(MD5_CRYPT(password)) ----
++
++    static String digest(String password, String salt) throws IOException {
++        try {
++            StringBuilder hex = new StringBuilder();
++            for (byte b : MessageDigest.getInstance("SHA-1").digest(md5crypt(password, salt).getBytes(StandardCharsets.UTF_8)))
++                hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
++            return hex.toString();
++        } catch (java.security.GeneralSecurityException e) {
++            throw new IOException("Chybí SHA-1 nebo MD5");
++        }
++    }
++
++    static String md5crypt(String password, String salt) throws java.security.GeneralSecurityException {
++        if (salt.startsWith("$1$")) salt = salt.substring(3);
++        if (salt.indexOf('$') >= 0) salt = salt.substring(0, salt.indexOf('$'));
++        if (salt.length() > 8) salt = salt.substring(0, 8);
++        byte[] pw = password.getBytes(StandardCharsets.UTF_8), sl = salt.getBytes(StandardCharsets.UTF_8);
++        MessageDigest md = MessageDigest.getInstance("MD5");
++        md.update(pw); md.update(sl); md.update(pw);
++        byte[] f = md.digest();
++        md.update(pw); md.update("$1$".getBytes(StandardCharsets.UTF_8)); md.update(sl);
++        for (int n = pw.length; n > 0; n -= 16) md.update(f, 0, Math.min(16, n));
++        for (int n = pw.length; n > 0; n >>= 1) md.update((n & 1) != 0 ? 0 : pw[0]);
++        f = md.digest();
++        for (int i = 0; i < 1000; i++) {
++            if ((i & 1) != 0) md.update(pw); else md.update(f);
++            if (i % 3 != 0) md.update(sl);
++            if (i % 7 != 0) md.update(pw);
++            if ((i & 1) != 0) md.update(f); else md.update(pw);
++            f = md.digest();
++        }
++        StringBuilder out = new StringBuilder("$1$").append(salt).append('$');
++        int[][] order = {{0, 6, 12}, {1, 7, 13}, {2, 8, 14}, {3, 9, 15}, {4, 10, 5}};
++        for (int[] o : order) to64(out, (f[o[0]] & 0xff) << 16 | (f[o[1]] & 0xff) << 8 | (f[o[2]] & 0xff), 4);
++        to64(out, f[11] & 0xff, 2);
++        return out.toString();
++    }
++
++    private static void to64(StringBuilder out, int v, int n) {
++        for (; n > 0; n--, v >>= 6) out.append("./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".charAt(v & 0x3f));
++    }
++}
+diff --git a/ws/src/main/res/drawable-nodpi/banner.png b/ws/src/main/res/drawable-nodpi/banner.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..f0d27efde3e8a1763fb052df3bc3b8da6f49feb2
+GIT binary patch
+literal 17336
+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
+J;@A1{KLA%qJNf_s
+
+literal 0
+HcmV?d00001
+
+diff --git a/ws/src/main/res/drawable-nodpi/icon.png b/ws/src/main/res/drawable-nodpi/icon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..907b2e6a41d0375cfbcadc6a51074236b574e2c3
+GIT binary patch
+literal 4289
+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
+TF@f|oL1v(9s#Bx&B<6nrNh}&V
+
+literal 0
+HcmV?d00001
+
+diff --git a/ws/test/WsTest.java b/ws/test/WsTest.java
+new file mode 100644
+index 0000000..dd0fb7b
+--- /dev/null
++++ b/ws/test/WsTest.java
+@@ -0,0 +1,45 @@
++package cz.zkouska.webshare;
++
++/** Run by the build (task checkWs); real file names, expected results agreed on beforehand. */
++public class WsTest {
++    static int bad;
++
++    static void is(String what, Object got, Object want) {
++        if (!got.equals(want)) { bad++; System.out.println("CHYBA " + what + ": " + got + ", má být " + want); }
++    }
++
++    static void film(boolean want, String name, String cz, String orig, int year) { is(name, Ws.matches(name, cz, orig, year), want); }
++
++    public static void main(String[] x) throws Exception {
++        // against openssl passwd -1
++        is("md5crypt 1", Ws.md5crypt("Zkouška heslo 1", "AbCd1234"), "$1$AbCd1234$GDWNbQR4u7./tx/FcCO/g0");
++        is("md5crypt 2", Ws.md5crypt("a", "x"), "$1$x$P8VObTrxaqT4VBmnH06P8.");
++        is("md5crypt 3", Ws.md5crypt("dlouhe-heslo-o-vice-nez-sestnacti-znacich", "12345678"), "$1$12345678$g4y8cPoTxklpA36Xtzqp3/");
++
++        String k = "Kaskadér", f = "The Fall Guy";
++        film(true, "The Fall Guy.2024.CZ.2160p.DV.WebDL.kom.mkv", k, f, 2024);
++        film(true, "Kaskadér.The.Fall.Guy.2024.1080p.WEBrip.DD 5.1.CZdabing.mkv", k, f, 2024);
++        film(false, "The.Fall.Guy.2024.HDCAM.c1nem4.x264-SUNSCREEN.mkv", k, f, 2024);
++        film(false, "Autogrotesky 02 Kaskadér Burák (Mater The Greater).AVI", k, f, 2024);
++        film(false, "Joey.S02E04.Joey.a.kaskader.WS.DVDRip.XviD.CZ.avi", k, f, 2024);
++        film(true, "Gladiátor 2000 CZ (7GB).mkv", "Gladiátor", "Gladiator", 2000);
++        film(false, "Gladiátor II 2024 CZ dabing.mkv", "Gladiátor", "Gladiator", 2000);
++        film(false, "Gladiator (2000) Arena First Battle CD1.mp4", "Gladiátor", "Gladiator", 2000);
++        film(true, "Vec The Thing 1982 2160p HDR HEVC CZ DTS 2.0 EN DTS-HD 7.1.mkv", "Věc", "The Thing", 1982);
++        film(false, "The.Thing.2011.1080p.BluRay.DTS.x264-MAJO.mkv", "Věc", "The Thing", 1982);
++        film(false, "The.Thing.from.Another.World.1951.1080p.Bluray.mkv", "Věc", "The Thing", 1982);
++        film(true, "Menu 2022 CZ dabing 1080p.mp4", "Menu", "The Menu", 2022);
++        film(false, "2x10-Laska-a-prisery-Doctor-Who-Pan-casu-CZ.avi", "Láska a příšery", "Love and Monsters", 2020);
++        film(true, "Love and Monsters (2020-FullHD-HEVC-6ch-CZ_titulky).mkv", "Láska a příšery", "Love and Monsters", 2020);
++
++        is("cz titulky", Ws.czechName("Love and Monsters (2020-FullHD-HEVC-6ch-CZ_titulky).mkv"), false);
++        is("cz dabing", Ws.czechName("Menu 2022 CZ dabing 1080p.mp4"), true);
++        is("4K", Ws.nameLevel("The Fall Guy.2024.CZ.2160p.DV.WebDL.kom.mkv"), 4);
++
++        if (x.length > 0) {   // by hand only: "hledej" asks Webshare for one film
++            for (Ws.Item i : Ws.find(k, f, 2024)) System.out.println(i.czech + " " + i.width + " " + i.minutes + " min " + i.tracks + " " + i.name);
++        }
++        if (bad > 0) System.exit(1);
++        System.out.println("Webshare: všechny kontroly prošly");
++    }
++}
