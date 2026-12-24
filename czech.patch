@@ -6417,7 +6417,7 @@ HcmV?d00001
 
 diff --git a/ws/build.gradle b/ws/build.gradle
 new file mode 100644
-index 0000000..2687817
+index 0000000..fe90273
 --- /dev/null
 +++ b/ws/build.gradle
 @@ -0,0 +1,56 @@
@@ -6440,8 +6440,8 @@ index 0000000..2687817
 +        applicationId 'cz.zkouska.webshare'
 +        minSdk 30
 +        targetSdk 33     // from 34 on, a service started after boot must declare a type and is limited
-+        versionCode 4
-+        versionName '1.3'
++        versionCode 5
++        versionName '1.4'
 +    }
 +    buildTypes {
 +        release {
@@ -6479,10 +6479,10 @@ index 0000000..2687817
 +afterEvaluate { tasks.named('assembleRelease') { dependsOn 'checkWs' } }
 diff --git a/ws/mac/webshare_addon.py b/ws/mac/webshare_addon.py
 new file mode 100644
-index 0000000..a1322a3
+index 0000000..4e6e3e6
 --- /dev/null
 +++ b/ws/mac/webshare_addon.py
-@@ -0,0 +1,485 @@
+@@ -0,0 +1,562 @@
 +#!/usr/bin/env python3
 +"""
 +Webshare for Stremio, on this computer only (http://127.0.0.1:11580). The Mac twin of the Android app in ws/:
@@ -6505,7 +6505,8 @@ index 0000000..a1322a3
 +director final novinka top by komedie akcni drama horor thriller film titulky tit imax theatrical'''.split())
 +BAD = re.compile(r'(?i)(?<![a-z0-9])(cd\s?[12]|sample|trailer|ukazka|3d|h-?sbs|sbs|h-?ou|cam|hdcam|camrip|ts|hdts|telesync)(?![a-z0-9])')
 +EXT = re.compile(r'(?i)(\.(avi|mkv|mp4|m4v|ts|mov|wmv))+$')
-+EPISODE = re.compile(r'(?i)(?<![a-z0-9])(?:s(\d{1,2})[\s._-]{0,3}e(\d{1,3})|(\d{1,2})x(\d{2,3}))(?![0-9])')
++EPISODE = re.compile(r'(?i)(?<![a-z0-9])(?:s(\d{1,2})[\s._-]{0,3}e(\d{1,3})|(\d{1,2})x(\d{2,3}))(?![0-9])'
++                     r'(?:[\s_-]{0,2}e(\d{1,3})(?![0-9])|-(\d{1,3})(?![0-9a-z])|(ab?|b)(?![a-z0-9]))?')
 +YEAR = re.compile(r'(19|20)\d\d$')
 +
 +
@@ -6539,14 +6540,47 @@ index 0000000..a1322a3
 +    return bool(YEAR.match(rest[0]) or rest[0] in AFTER or re.match(r'\d{3,4}p$', rest[0]))
 +
 +
-+def is_episode(name, titles, season, episode):
-+    """This very episode: nothing but the series' title(s), perhaps a year, before S01E05 or 1x05."""
++def numbers(name, titles, season):
++    """(first, last, letter) for a file of this series and season: nothing but the title(s), perhaps a year, before S01E05, 1x05, S01E05E06 or S01E05a."""
 +    name = EXT.sub('', name)
 +    m = EPISODE.search(name)
-+    if BAD.search(name) or not m or (int(m.group(1) or m.group(3)), int(m.group(2) or m.group(4))) != (season, episode):
-+        return False
++    if BAD.search(name) or not m or int(m.group(1) or m.group(3)) != season:
++        return None
 +    rest = after_titles(name[:m.start()], titles)
-+    return rest is not None and all(YEAR.match(t) or t in AFTER or t in ('us', 'uk') for t in rest)
++    if rest is None or not all(YEAR.match(t) or t in AFTER or t in ('us', 'uk') for t in rest):
++        return None
++    first = int(m.group(2) or m.group(4))
++    last = int(m.group(5) or m.group(6) or first)
++    return first, last if first < last <= first + 3 else first, (m.group(7) or '').lower()
++
++
++def is_episode(name, titles, season, episode):
++    n = numbers(name, titles, season)
++    return n is not None and n[0] <= episode <= n[1]
++
++
++def fits_pair(n, episode, pair, member, size):
++    """
++    Children's series with two stories in one broadcast: Stremio counts the stories, most files count the broadcasts.
++    0 = no, 1 = yes, 2 = only if the file is as long as a whole broadcast, 3 = only if it is as long as one story.
++    """
++    first, last, letter = n
++    if last > first:
++        return int(first <= episode <= last)
++    if letter:
++        return int(first == pair and (letter == 'ab' or size == 1 or letter == 'ab'[member]))
++    if first == pair:
++        return 1 if first == episode or size == 1 else 2
++    return 3 if first == episode else 0
++
++
++def pairs(episodes):
++    """[(date, number)] of one season → its broadcasts [[1, 2], [3, 4], [5], …], or None when the stories aren't aired in twos."""
++    by = {}
++    for date, n in sorted(episodes):
++        by.setdefault(date, []).append(n)
++    out = [d[i:i + 2] for d in by.values() for i in range(0, len(d), 2)]
++    return out if sum(len(x) == 2 for x in out) * 2 > len(out) else None
 +
 +
 +def czech_name(name):
@@ -6724,9 +6758,12 @@ index 0000000..a1322a3
 +    for q in what['queries']:
 +        for f in call('search', what=q, category='video', sort='', limit=80, offset=0).findall('file'):
 +            name, size = f.findtext('name') or '', int(f.findtext('size') or 0)
-+            fits = is_episode(name, what['titles'], what['season'], what['episode']) if what['season'] else is_film(name, what['titles'], what['year'])
++            fits = is_film(name, what['titles'], what['year']) if not what['season'] else is_episode(name, what['titles'], what['season'], what['episode'])
++            if what.get('pair'):
++                n = numbers(name, what['titles'], what['season'])
++                fits = n and fits_pair(n, what['episode'], *what['pair'])
 +            if fits and f.findtext('password') != '1':
-+                ok.setdefault(size, {'ident': f.findtext('ident'), 'name': name, 'size': size})
++                ok.setdefault(size, {'ident': f.findtext('ident'), 'name': name, 'size': size, 'fits': int(fits)})
 +    order = lambda x: (-name_level(x['name']), -x['size'])
 +    cz = sorted((x for x in ok.values() if czech_name(x['name'])), key=order)
 +    other = sorted((x for x in ok.values() if not czech_name(x['name'])), key=order)
@@ -6742,6 +6779,10 @@ index 0000000..a1322a3
 +        m = i['s'] / 60
 +        if not i['ok'] or (m and what['minutes'] and not (what['minutes'] * (0.5 if what['season'] else 0.75) < m < what['minutes'] * (2.4 if what['season'] else 1.45))):
 +            continue
++        whole = m > what['minutes'] * 1.6
++        if x['fits'] == 2 and m and not whole or x['fits'] == 3 and (whole or not m):
++            continue
++        x['both'] = bool(what.get('pair')) and what['pair'][2] == 2 and whole
 +        langs = [a[0] for a in i['a']]
 +        if not any(langs) and foreign_name(x['name']):
 +            continue
@@ -6771,15 +6812,31 @@ index 0000000..a1322a3
 +        return json.load(f)
 +
 +
++cinemeta_kept = {}
++
++
++def cinemeta(imdb, season):
++    """Stremio's own list of a season: [(date, number, name)]."""
++    if imdb not in cinemeta_kept:
++        r = urllib.request.Request('https://v3-cinemeta.strem.io/meta/series/%s.json' % imdb, None, {'User-Agent': 'Mozilla/5.0'})
++        with urllib.request.urlopen(r, timeout=20) as f:
++            videos = json.load(f)['meta']['videos']
++        if len(cinemeta_kept) > 5:
++            cinemeta_kept.clear()
++        cinemeta_kept[imdb] = [(v.get('season'), (v.get('released') or '')[:10], v.get('episode') or v.get('number') or 0, v.get('name') or v.get('title') or '') for v in videos]
++    return [v[1:] for v in cinemeta_kept[imdb] if v[0] == season and v[2]]
++
++
 +def titles(video):
-+    """IMDb id (tt123 or tt123:1:5) → what to look for."""
-+    p = video.split(':')
++    """Stremio's id (tt123, tt123:1:5, tmdb:456 or tmdb:456:1:5) → what to look for."""
++    by_tmdb = video.startswith('tmdb:')
++    p = video[5:].split(':') if by_tmdb else video.split(':')
 +    season, episode = (int(p[1]), int(p[2])) if len(p) == 3 else (0, 0)
 +    kind = 'tv' if season else 'movie'
-+    hit = tmdb('find/' + p[0], external_source='imdb_id')[kind + '_results']
++    hit = [{'id': int(p[0])}] if by_tmdb else tmdb('find/' + p[0], external_source='imdb_id')[kind + '_results']
 +    if not hit:
 +        return None
-+    d = tmdb('%s/%d' % (kind, hit[0]['id']), language='en-US', append_to_response='translations,alternative_titles' + (',season/%d' % season if season else ''))
++    d = tmdb('%s/%d' % (kind, hit[0]['id']), language='en-US', append_to_response='external_ids,translations,alternative_titles' + (',season/%d' % season if season else ''))
 +    name = 'name' if season else 'title'
 +    tr = {t['iso_639_1']: t['data'].get(name) for t in d['translations']['translations'] if t['iso_639_1'] in ('cs', 'sk')}
 +    orig, english = d['original_' + name], d[name]
@@ -6792,11 +6849,30 @@ index 0000000..a1322a3
 +            all_.append(t)
 +    year = int((d.get('first_air_date' if season else 'release_date') or '0')[:4] or 0)
 +    # this very episode's length: a double final would otherwise throw the ordinary ones out
-+    runs = [e.get('runtime') for e in (d.get('season/%d' % season) or {}).get('episodes', []) if e.get('episode_number') == episode and e.get('runtime')]
-+    tail = ' S%02dE%02d' % (season, episode) if season else ' %d' % year
++    eps = (d.get('season/%d' % season) or {}).get('episodes', [])
++    this = next((e for e in eps if e.get('episode_number') == episode), {})
++    minutes = (this.get('runtime') or (d.get('episode_run_time') or [0])[0]) if season else d.get('runtime') or 0
++    pair, found, usual = None, None, sorted(e['runtime'] for e in eps if e.get('runtime'))
++    if usual and usual[len(usual) // 2] <= 15:
++        try:
++            listed = cinemeta((d.get('external_ids') or {}).get('imdb_id') or p[0], season)
++        except (OSError, ValueError, KeyError):
++            listed = []
++        if by_tmdb:   # TMDB numbers the stories in another order: find this one by its name
++            same = [n for _, n, name_ in listed if tokens(name_) == tokens(this.get('name') or '')]
++            episode = same[0] if same else episode
++        found = pairs([v[:2] for v in listed])
++        for i, x in enumerate(found or [], 1):
++            if episode in x:
++                pair, minutes = (i, x.index(episode), len(x)), usual[len(usual) // 2]
++    # for our player: which video this is, whatever the file is called, and which stories a whole broadcast holds
++    imdb = (d.get('external_ids') or {}).get('imdb_id') or '' if by_tmdb else p[0]
++    known = imdb and (imdb + (':%d:%d' % (season, episode) if season else ''))
++    whole = found[pair[0] - 1] if pair else []
++    tails = [' S%02dE%02d' % (season, n) for n in dict.fromkeys([pair[0] if pair else episode, episode])] if season else [' %d' % year]
 +    main = [t for t in dict.fromkeys([tr.get('cs') or english, english]) if t]
-+    return {'id': video, 'titles': all_, 'queries': [' '.join(tokens(t)) + tail for t in main], 'year': year, 'season': season, 'episode': episode,
-+            'minutes': (runs or d.get('episode_run_time') or [0])[0] if season else d.get('runtime') or 0}
++    return {'id': video, 'titles': all_, 'queries': [' '.join(tokens(t)) + tail for tail in tails for t in main], 'year': year, 'season': season,
++            'episode': episode, 'minutes': minutes, 'pair': pair, 'known': known, 'whole': whole}
 +
 +
 +# ---------------------------------------------------------------- Stremio
@@ -6819,7 +6895,7 @@ index 0000000..a1322a3
 +    return {6: '5.1', 8: '7.1', 2: 'stereo', 1: 'mono'}.get(ch, '')
 +
 +
-+def as_stream(x):
++def as_stream(x, what):
 +    hdr, src = tags(x['name'])
 +    langs = list(dict.fromkeys(a[0] for a in x['a'] if a[0]))
 +    known, best = bool(langs), {l: max(a[1] for a in x['a'] if a[0] == l) for l in langs}
@@ -6830,11 +6906,12 @@ index 0000000..a1322a3
 +    if langs and 'CZ' not in langs:
 +        first += ' · ❌ bez češtiny' if known else ' · ❔ čeština neuvedená'
 +    minutes = x['s'] // 60
-+    facts = ['%.1f GB' % (x['size'] / 1e9)] + (['%d min' % minutes, '%d Mb/s' % round(x['size'] * 8 / 1e6 / x['s'])] if minutes else []) + [t for t in (src, x['c']) if t]
++    facts = ['%.1f GB' % (x['size'] / 1e9)] + (['%d min' % minutes, '%d Mb/s' % round(x['size'] * 8 / 1e6 / x['s'])] if minutes else []) + [t for t in (src, x['c'], 'dva díly v jednom' if x.get('both') else '') if t]
 +    safe = urllib.parse.quote(x['name'].replace('/', '_'))
 +    return {'name': 'Webshare\n%s%s' % (RES[x['level']], hdr),
 +            'title': '\n'.join([first, ' · '.join(facts), x['name']]),
-+            'url': '%s/play/%s/%s' % (BASE, x['ident'], safe),
++            'url': '%s/play/%s/%s' % (BASE, x['ident'], safe) + ('?v=' + what['known'] if what['known'] else '')
++                   + ('&all=' + ','.join(map(str, what['whole'])) if what['known'] and x.get('both') else ''),
 +            'behaviorHints': {'notWebReady': True, 'filename': x['name'], 'videoSize': x['size'],
 +                              'bingeGroup': 'Webshare|%s|%s|%s' % (','.join(langs), {4: '2160p', 3: '1080p', 2: '720p', 1: 'SD'}[x['level']], src)}}
 +
@@ -6844,7 +6921,7 @@ index 0000000..a1322a3
 +
 +
 +def streams(video):
-+    if not re.match(r'tt\d+(:\d+:\d+)?$', video):
++    if not re.match(r'(tt|tmdb:)\d+(:\d+:\d+)?$', video):
 +        return {'streams': []}
 +    if not state.get('token'):
 +        return note('Přihlas se k Webshare: otevři v prohlížeči ' + BASE)
@@ -6853,7 +6930,7 @@ index 0000000..a1322a3
 +            return answers[video][1]
 +        try:
 +            what = titles(video)
-+            out = {'streams': [as_stream(x) for x in find(what)] if what else [], 'cacheMaxAge': 3600}
++            out = {'streams': [as_stream(x, what) for x in find(what)] if what else [], 'cacheMaxAge': 3600}
 +        except Refused as e:
 +            log('refused', e.code)
 +            return note('Webshare odmítl: %s' % e)
@@ -6866,9 +6943,9 @@ index 0000000..a1322a3
 +        return out
 +
 +
-+MANIFEST = {'id': 'cz.zkouska.webshare', 'version': '1.1.1', 'name': 'Webshare (můj)',
++MANIFEST = {'id': 'cz.zkouska.webshare', 'version': '1.2.0', 'name': 'Webshare (můj)',
 +            'description': 'Filmy a seriály z vlastního účtu Webshare. Běží přímo na tomhle zařízení.',
-+            'resources': [{'name': 'stream', 'types': ['movie', 'series'], 'idPrefixes': ['tt']}], 'types': ['movie', 'series'], 'catalogs': []}
++            'resources': [{'name': 'stream', 'types': ['movie', 'series'], 'idPrefixes': ['tt', 'tmdb:']}], 'types': ['movie', 'series'], 'catalogs': []}
 +
 +PAGE = '''<!doctype html><html lang="cs"><meta charset="utf-8"><title>Webshare pro Stremio</title><style>body{font:17px -apple-system,sans-serif;
 +background:#0e1117;color:#e6edf3;max-width:560px;margin:60px auto;padding:0 20px}input{display:block;width:100%%;box-sizing:border-box;font:inherit;
@@ -6970,7 +7047,7 @@ index 0000000..a1322a3
 +    main()
 diff --git a/ws/src/main/AndroidManifest.xml b/ws/src/main/AndroidManifest.xml
 new file mode 100644
-index 0000000..781ce4e
+index 0000000..ea45085
 --- /dev/null
 +++ b/ws/src/main/AndroidManifest.xml
 @@ -0,0 +1,39 @@
@@ -6979,7 +7056,7 @@ index 0000000..781ce4e
 +    <uses-permission android:name="android.permission.INTERNET" />
 +    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 +    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-+    <queries><intent><action android:name="android.intent.action.VIEW" /><data android:scheme="stremio" /></intent></queries>
++    <queries><package android:name="com.stremio.one" /></queries>
 +    <uses-feature android:name="android.software.leanback" android:required="false" />
 +    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 +    <application
@@ -7015,10 +7092,10 @@ index 0000000..781ce4e
 +</manifest>
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Addon.java b/ws/src/main/java/cz/zkouska/webshare/Addon.java
 new file mode 100644
-index 0000000..fc580d2
+index 0000000..d9e0f48
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Addon.java
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,383 @@
 +package cz.zkouska.webshare;
 +
 +import android.content.Context;
@@ -7150,17 +7227,79 @@ index 0000000..fc580d2
 +        }
 +    }
 +
-+    /** IMDb id (tt123 or tt123:1:5) → what to look for; null when TMDB doesn't know it. */
++    private String listedId = "";
++    private JSONArray listed;
++
++    /** Stremio's own list of a series' episodes, kept for the last series. */
++    private JSONArray cinemeta(String imdb) throws IOException, JSONException {
++        if (listed != null && listedId.equals(imdb)) return listed;
++        HttpURLConnection c = (HttpURLConnection) new URL("https://v3-cinemeta.strem.io/meta/series/" + imdb + ".json").openConnection();
++        c.setConnectTimeout(15_000);
++        c.setReadTimeout(20_000);
++        c.setRequestProperty("User-Agent", "Mozilla/5.0");
++        try {
++            if (c.getResponseCode() != 200) throw new IOException("Cinemeta HTTP " + c.getResponseCode());
++            JSONArray all, kept = new JSONArray();
++            try (InputStream in = c.getInputStream()) {
++                all = new JSONObject(new String(Ws.readAll(in), StandardCharsets.UTF_8)).getJSONObject("meta").getJSONArray("videos");
++            }
++            for (int i = 0; i < all.length(); i++) {
++                JSONObject v = all.getJSONObject(i);
++                String date = v.optString("released");
++                kept.put(new JSONObject().put("s", v.optInt("season")).put("e", v.optInt("episode", v.optInt("number")))
++                        .put("d", date.length() > 10 ? date.substring(0, 10) : date).put("n", v.optString("name", v.optString("title"))));
++            }
++            listedId = imdb;
++            return listed = kept;
++        } finally {
++            c.disconnect();
++        }
++    }
++
++    /** Two short stories in one broadcast (Paw Patrol): which broadcast this story is in, as the files are numbered. */
++    private void pair(Ws.What w, String imdb, boolean byTmdb, String name, int usual) throws JSONException {
++        JSONArray all;
++        try {
++            all = cinemeta(imdb);
++        } catch (IOException | JSONException e) {
++            return;   // then only the story's own number
++        }
++        java.util.TreeMap<String, List<Integer>> byDate = new java.util.TreeMap<>();
++        boolean found = !byTmdb;   // TMDB numbers the stories in another order: find this one by its name
++        for (int i = 0; i < all.length(); i++) {
++            JSONObject v = all.getJSONObject(i);
++            int e = v.getInt("e");
++            if (v.getInt("s") != w.season || e <= 0) continue;
++            byDate.computeIfAbsent(v.getString("d"), k -> new ArrayList<>()).add(e);
++            if (!found && Ws.tokens(v.getString("n")).equals(Ws.tokens(name))) { w.episode = e; found = true; }
++        }
++        List<List<Integer>> pairs = Ws.pairs(byDate);
++        for (int i = 0; pairs != null && i < pairs.size(); i++) if (pairs.get(i).contains(w.episode)) {
++            w.pair = i + 1;
++            w.member = pairs.get(i).indexOf(w.episode);
++            w.size = pairs.get(i).size();
++            w.minutes = usual;
++            w.whole = pairs.get(i).toString().replaceAll("[^0-9,]", "");
++        }
++    }
++
++    /** Stremio's id (tt123, tt123:1:5, tmdb:456 or tmdb:456:1:5) → what to look for; null when TMDB doesn't know it. */
 +    private Ws.What titles(String video) throws IOException, JSONException {
-+        String[] p = video.split(":");
++        boolean byTmdb = video.startsWith("tmdb:");
++        String[] p = (byTmdb ? video.substring(5) : video).split(":");
 +        Ws.What w = new Ws.What();
 +        w.id = video;
 +        boolean tv = p.length == 3;
 +        if (tv) { w.season = Integer.parseInt(p[1]); w.episode = Integer.parseInt(p[2]); }
 +        String kind = tv ? "tv" : "movie", name = tv ? "name" : "title";
-+        JSONArray hit = tmdb("find/" + p[0], "external_source=imdb_id").getJSONArray(kind + "_results");
-+        if (hit.length() == 0) return null;
-+        JSONObject d = tmdb(kind + "/" + hit.getJSONObject(0).getInt("id"), "language=en-US&append_to_response=translations,alternative_titles"
++        int id;
++        if (byTmdb) id = Integer.parseInt(p[0]);
++        else {
++            JSONArray hit = tmdb("find/" + p[0], "external_source=imdb_id").getJSONArray(kind + "_results");
++            if (hit.length() == 0) return null;
++            id = hit.getJSONObject(0).getInt("id");
++        }
++        JSONObject d = tmdb(kind + "/" + id, "language=en-US&append_to_response=external_ids,translations,alternative_titles"
 +                + (tv ? ",season/" + w.season : ""));
 +        String cs = "", sk = "", english = d.optString(name);
 +        JSONArray tr = d.getJSONObject("translations").getJSONArray("translations");
@@ -7187,14 +7326,29 @@ index 0000000..fc580d2
 +            // this very episode's length: a double final would otherwise throw the ordinary ones out
 +            JSONObject season = d.optJSONObject("season/" + w.season);
 +            JSONArray eps = season == null ? null : season.optJSONArray("episodes");
++            List<Integer> usual = new ArrayList<>();
++            String episodeName = "";
 +            for (int i = 0; eps != null && i < eps.length(); i++) {
 +                JSONObject e = eps.optJSONObject(i);
-+                if (e != null && e.optInt("episode_number") == w.episode && e.optInt("runtime", 0) > 0) w.minutes = e.optInt("runtime");
++                if (e == null) continue;
++                if (e.optInt("runtime", 0) > 0) usual.add(e.optInt("runtime"));
++                if (e.optInt("episode_number") != w.episode) continue;
++                episodeName = e.optString("name");
++                if (e.optInt("runtime", 0) > 0) w.minutes = e.optInt("runtime");
 +            }
++            java.util.Collections.sort(usual);
++            int middle = usual.isEmpty() ? 0 : usual.get(usual.size() / 2);
++            JSONObject other = d.optJSONObject("external_ids");
++            String imdb = byTmdb ? other == null ? "" : other.optString("imdb_id") : p[0];
++            if (middle > 0 && middle <= 15 && imdb.matches("tt\\d+")) pair(w, imdb, byTmdb, episodeName, middle);
 +        }
-+        String tail = tv ? String.format(Locale.ROOT, " S%02dE%02d", w.season, w.episode) : " " + w.year;
-+        Set<String> q = new LinkedHashSet<>();
-+        for (String t : new String[]{cs.isEmpty() ? english : cs, english}) if (!Ws.tokens(t).isEmpty()) q.add(String.join(" ", Ws.tokens(t)) + tail);
++        JSONObject ids = d.optJSONObject("external_ids");
++        String imdbId = byTmdb ? ids == null ? "" : ids.optString("imdb_id") : p[0];
++        if (imdbId.matches("tt\\d+")) w.known = imdbId + (tv ? ":" + w.season + ":" + w.episode : "");
++        Set<String> tails = new LinkedHashSet<>(), q = new LinkedHashSet<>();
++        if (tv && w.pair > 0) tails.add(String.format(Locale.ROOT, " S%02dE%02d", w.season, w.pair));
++        tails.add(tv ? String.format(Locale.ROOT, " S%02dE%02d", w.season, w.episode) : " " + w.year);
++        for (String tail : tails) for (String t : new String[]{cs.isEmpty() ? english : cs, english}) if (!Ws.tokens(t).isEmpty()) q.add(String.join(" ", Ws.tokens(t)) + tail);
 +        w.queries.addAll(q);
 +        return w;
 +    }
@@ -7254,7 +7408,7 @@ index 0000000..fc580d2
 +
 +    private static int rank(String lang) { return lang.equals("CZ") ? 0 : lang.equals("EN") ? 1 : lang.equals("SK") ? 2 : 3; }
 +
-+    private static JSONObject stream(Ws.Item x) throws JSONException {
++    private static JSONObject stream(Ws.Item x, Ws.What what) throws JSONException {
 +        String s = " " + String.join(" ", Ws.tokens(x.name)) + " ", source = "";
 +        String hdr = s.matches(".* (dv|dovi|dolby vision) .*") ? " DV" : s.matches(".* (hdr|hdr10|uhdr|hdr10plus) .*") ? " HDR" : "";
 +        for (String[] k : SOURCES) if (source.isEmpty() && s.contains(" " + k[0])) source = k[1];
@@ -7273,8 +7427,10 @@ index 0000000..fc580d2
 +        if (x.seconds >= 60) facts.append(" · ").append(x.seconds / 60).append(" min · ").append(Math.round(x.size * 8 / 1e6 / x.seconds)).append(" Mb/s");
 +        if (!source.isEmpty()) facts.append(" · ").append(source);
 +        if (!x.codec.isEmpty()) facts.append(" · ").append(x.codec);
++        if (x.both) facts.append(" · dva díly v jednom");
 +        return new JSONObject().put("name", "Webshare\n" + RES[x.level] + hdr).put("title", first + "\n" + facts + "\n" + x.name)
-+                .put("url", BASE + "/play/" + x.ident + "/" + android.net.Uri.encode(x.name.replace('/', '_')))
++                .put("url", BASE + "/play/" + x.ident + "/" + android.net.Uri.encode(x.name.replace('/', '_'))
++                        + (what.known.isEmpty() ? "" : "?v=" + what.known + (x.both ? "&all=" + what.whole : "")))
 +                .put("behaviorHints", new JSONObject().put("notWebReady", true).put("filename", x.name).put("videoSize", x.size)
 +                        .put("bingeGroup", "Webshare|" + String.join(",", langs) + "|" + GROUP[x.level] + "|" + source));
 +    }
@@ -7286,7 +7442,7 @@ index 0000000..fc580d2
 +
 +    /** Stremio's answer for one film or episode. Synchronized: a second question at once gets the first one's answer. */
 +    synchronized String streams(String video) throws JSONException {
-+        if (!video.matches("tt\\d{1,12}(:\\d{1,4}:\\d{1,4})?")) return "{\"streams\":[]}";
++        if (!video.matches("(tt|tmdb:)\\d{1,12}(:\\d{1,4}:\\d{1,4})?")) return "{\"streams\":[]}";
 +        if (!signedIn()) return note("Přihlas se k Webshare: otevři tady aplikaci Webshare");
 +        Object[] had = answers.get(video);
 +        if (had != null && System.currentTimeMillis() - (Long) had[0] < 3 * HOUR) return (String) had[1];
@@ -7296,7 +7452,7 @@ index 0000000..fc580d2
 +            JSONArray list = new JSONArray();
 +            int czech = 0;
 +            if (what != null) for (Ws.Item x : Ws.find(what, kept)) {
-+                list.put(stream(x));
++                list.put(stream(x, what));
 +                if (x.czech > 0) czech++;
 +            }
 +            Log.i(TAG, "search " + video + ": " + list.length() + " shown, " + czech + " Czech, " + (System.currentTimeMillis() - from) + " ms");
@@ -7317,25 +7473,23 @@ index 0000000..fc580d2
 +
 +    static String manifest() throws JSONException {
 +        JSONArray types = new JSONArray().put("movie").put("series");
-+        return new JSONObject().put("id", "cz.zkouska.webshare").put("version", "1.1.1").put("name", "Webshare (můj)")
++        return new JSONObject().put("id", "cz.zkouska.webshare").put("version", "1.2.0").put("name", "Webshare (můj)")
 +                .put("description", "Filmy a seriály z vlastního účtu Webshare. Běží přímo na tomhle zařízení.")
-+                .put("resources", new JSONArray().put(new JSONObject().put("name", "stream").put("types", types).put("idPrefixes", new JSONArray().put("tt"))))
++                .put("resources", new JSONArray().put(new JSONObject().put("name", "stream").put("types", types).put("idPrefixes", new JSONArray().put("tt").put("tmdb:"))))
 +                .put("types", types).put("catalogs", new JSONArray()).toString();
 +    }
 +}
 diff --git a/ws/src/main/java/cz/zkouska/webshare/MainActivity.java b/ws/src/main/java/cz/zkouska/webshare/MainActivity.java
 new file mode 100644
-index 0000000..aad06fa
+index 0000000..c5ac39b
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/MainActivity.java
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,161 @@
 +package cz.zkouska.webshare;
 +
 +import android.app.Activity;
-+import android.content.ActivityNotFoundException;
 +import android.content.Intent;
 +import android.graphics.Color;
-+import android.net.Uri;
 +import android.os.Bundle;
 +import android.os.Handler;
 +import android.os.Looper;
@@ -7425,12 +7579,12 @@ index 0000000..aad06fa
 +            ui.post(() -> status.setText((ServerService.running ? "Doplněk běží" : "❌ Doplněk neběží") + (addon.vip().isEmpty() ? ", účet je bez VIP." : ", Webshare odpovídá, VIP platí.")));
 +        }));
 +        page.addView(check);
-+        page.addView(button("Přidat do Stremia", v -> {
-+            try {
-+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("stremio://127.0.0.1:" + Addon.PORT + "/manifest.json")));
-+            } catch (ActivityNotFoundException e) {
-+                status.setText("Stremio tu není nainstalované.");
-+            }
++        page.addView(button("Otevřít Stremio", v -> {
++            // never a stremio:// link to the addon: Stremio on a TV hangs on it
++            Intent i = getPackageManager().getLeanbackLaunchIntentForPackage("com.stremio.one");
++            if (i == null) i = getPackageManager().getLaunchIntentForPackage("com.stremio.one");
++            if (i == null) status.setText("Stremio tu není nainstalované.");
++            else startActivity(i);
 +        }));
 +        page.addView(button("Odhlásit", v -> { if (!busy) { addon.logout(); showLogin("Odhlášeno."); } }));
 +        page.addView(status);
@@ -7626,10 +7780,10 @@ index 0000000..92e4b62
 +}
 diff --git a/ws/src/main/java/cz/zkouska/webshare/Ws.java b/ws/src/main/java/cz/zkouska/webshare/Ws.java
 new file mode 100644
-index 0000000..41d4527
+index 0000000..d51d89a
 --- /dev/null
 +++ b/ws/src/main/java/cz/zkouska/webshare/Ws.java
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,414 @@
 +package cz.zkouska.webshare;
 +
 +import org.w3c.dom.Element;
@@ -7675,6 +7829,8 @@ index 0000000..41d4527
 +        /** Language (CZ, EN…, "" when unknown) and channels of each sound track. */
 +        List<String> langs = new ArrayList<>();
 +        List<Integer> chans = new ArrayList<>();
++        int fits;
++        boolean both;
 +    }
 +
 +    /** What to look for: the titles (Czech first), the questions for Webshare, season 0 for a film. */
@@ -7682,6 +7838,10 @@ index 0000000..41d4527
 +        String id;
 +        List<String> titles = new ArrayList<>(), queries = new ArrayList<>();
 +        int year, season, episode, minutes;
++        /** For two short stories in one broadcast: its number (0 = not such a series), the place in it (0, 1), how many it has. */
++        int pair, member, size;
++        /** For our player: which video this is, whatever the file is called ("" unknown), and the stories a whole broadcast holds ("3,4"). */
++        String known = "", whole = "";
 +    }
 +
 +    // ---- API ----
@@ -7808,8 +7968,10 @@ index 0000000..41d4527
 +                x.ident = text(f, "ident");
 +                x.name = text(f, "name");
 +                x.size = number(text(f, "size"));
-+                boolean fits = what.season > 0 ? isEpisode(x.name, what.titles, what.season, what.episode) : isFilm(x.name, what.titles, what.year);
-+                if (fits && !"1".equals(text(f, "password")) && !ok.containsKey(x.size)) ok.put(x.size, x);
++                int[] n = what.pair > 0 ? numbers(x.name, what.titles, what.season) : null;
++                x.fits = what.pair > 0 ? (n == null ? 0 : fitsPair(n, what.episode, what.pair, what.member, what.size))
++                        : (what.season > 0 ? isEpisode(x.name, what.titles, what.season, what.episode) : isFilm(x.name, what.titles, what.year)) ? 1 : 0;
++                if (x.fits > 0 && !"1".equals(text(f, "password")) && !ok.containsKey(x.size)) ok.put(x.size, x);
 +            }
 +        }
 +        List<Item> cz = new ArrayList<>(), other = new ArrayList<>(), out = new ArrayList<>();
@@ -7831,6 +7993,9 @@ index 0000000..41d4527
 +            }
 +            double m = x.seconds / 60.0, low = what.season > 0 ? 0.5 : 0.75, high = what.season > 0 ? 2.4 : 1.45;
 +            if (!x.available || (m > 0 && what.minutes > 0 && !(what.minutes * low < m && m < what.minutes * high))) continue;
++            boolean whole = m > what.minutes * 1.6;
++            if ((x.fits == 2 && m > 0 && !whole) || (x.fits == 3 && (whole || m == 0))) continue;
++            x.both = what.pair > 0 && what.size == 2 && whole;
 +            boolean unknown = true;
 +            for (String l : x.langs) if (!l.isEmpty()) unknown = false;
 +            if (unknown && foreignName(x.name)) continue;
@@ -7866,7 +8031,8 @@ index 0000000..41d4527
 +    private static final Pattern EXT = Pattern.compile("(?i)(\\.(avi|mkv|mp4|m4v|ts|mov|wmv))+$");
 +    private static final Pattern BAD = Pattern.compile("(?i)(?<![a-z0-9])(cd\\s?[12]|sample|trailer|ukazka|3d|h-?sbs|sbs|h-?ou|cam|hdcam|camrip|ts|hdts"
 +            + "|telesync)(?![a-z0-9])");
-+    private static final Pattern EPISODE = Pattern.compile("(?i)(?<![a-z0-9])(?:s(\\d{1,2})[\\s._-]{0,3}e(\\d{1,3})|(\\d{1,2})x(\\d{2,3}))(?![0-9])");
++    private static final Pattern EPISODE = Pattern.compile("(?i)(?<![a-z0-9])(?:s(\\d{1,2})[\\s._-]{0,3}e(\\d{1,3})|(\\d{1,2})x(\\d{2,3}))(?![0-9])"
++            + "(?:[\\s_-]{0,2}e(\\d{1,3})(?![0-9])|-(\\d{1,3})(?![0-9a-z])|(ab?|b)(?![a-z0-9]))?");
 +    private static final Pattern YEAR = Pattern.compile("(19|20)\\d\\d");
 +    private static final Pattern WORD = Pattern.compile("[a-z0-9]+");
 +
@@ -7915,17 +8081,50 @@ index 0000000..41d4527
 +        return right && (YEAR.matcher(n).matches() || AFTER.contains(n) || n.matches("\\d{3,4}p"));
 +    }
 +
-+    /** This very episode: nothing but the series' title(s), perhaps a year, before S01E05 or 1x05. */
-+    static boolean isEpisode(String name, List<String> titles, int season, int episode) {
++    /** {first, last, letter (0 none, 1 a, 2 b, 3 ab)} for a file of this series and season: only the title(s), perhaps a year, before S01E05, 1x05, S01E05E06 or S01E05a. */
++    static int[] numbers(String name, List<String> titles, int season) {
 +        name = EXT.matcher(name).replaceAll("");
 +        Matcher m = EPISODE.matcher(name);
-+        if (BAD.matcher(name).find() || !m.find()) return false;
-+        if (Integer.parseInt(m.group(1) != null ? m.group(1) : m.group(3)) != season) return false;
-+        if (Integer.parseInt(m.group(2) != null ? m.group(2) : m.group(4)) != episode) return false;
++        if (BAD.matcher(name).find() || !m.find()) return null;
++        if (Integer.parseInt(m.group(1) != null ? m.group(1) : m.group(3)) != season) return null;
 +        List<String> rest = afterTitles(name.substring(0, m.start()), titles);
-+        if (rest == null) return false;
-+        for (String t : rest) if (!YEAR.matcher(t).matches() && !AFTER.contains(t) && !t.equals("us") && !t.equals("uk")) return false;
-+        return true;
++        if (rest == null) return null;
++        for (String t : rest) if (!YEAR.matcher(t).matches() && !AFTER.contains(t) && !t.equals("us") && !t.equals("uk")) return null;
++        int first = Integer.parseInt(m.group(2) != null ? m.group(2) : m.group(4));
++        int last = m.group(5) != null ? Integer.parseInt(m.group(5)) : m.group(6) != null ? Integer.parseInt(m.group(6)) : first;
++        String l = m.group(7) == null ? "" : m.group(7).toLowerCase(Locale.ROOT);
++        return new int[]{first, first < last && last <= first + 3 ? last : first, l.isEmpty() ? 0 : l.equals("a") ? 1 : l.equals("b") ? 2 : 3};
++    }
++
++    static boolean isEpisode(String name, List<String> titles, int season, int episode) {
++        int[] n = numbers(name, titles, season);
++        return n != null && n[0] <= episode && episode <= n[1];
++    }
++
++    /**
++     * Children's series with two stories in one broadcast: Stremio counts the stories, most files count the broadcasts.
++     * 0 = no, 1 = yes, 2 = only if the file is as long as a whole broadcast, 3 = only if it is as long as one story.
++     */
++    static int fitsPair(int[] n, int episode, int pair, int member, int size) {
++        if (n[1] > n[0]) return n[0] <= episode && episode <= n[1] ? 1 : 0;
++        if (n[2] > 0) return n[0] == pair && (n[2] == 3 || size == 1 || n[2] == member + 1) ? 1 : 0;
++        if (n[0] == pair) return n[0] == episode || size == 1 ? 1 : 2;
++        return n[0] == episode ? 3 : 0;
++    }
++
++    /** One season's stories (date → numbers) → its broadcasts [[1, 2], [3, 4], [5], …], or null when they aren't aired in twos. */
++    static List<List<Integer>> pairs(java.util.TreeMap<String, List<Integer>> byDate) {
++        List<List<Integer>> out = new ArrayList<>();
++        int twos = 0;
++        for (List<Integer> d : byDate.values()) {
++            java.util.Collections.sort(d);
++            for (int i = 0; i < d.size(); i += 2) {
++                List<Integer> x = new ArrayList<>(d.subList(i, Math.min(i + 2, d.size())));
++                if (x.size() == 2) twos++;
++                out.add(x);
++            }
++        }
++        return twos * 2 > out.size() ? out : null;
 +    }
 +
 +    static boolean czechName(String name) {
@@ -8277,10 +8476,10 @@ HcmV?d00001
 
 diff --git a/ws/test/WsTest.java b/ws/test/WsTest.java
 new file mode 100644
-index 0000000..7480d38
+index 0000000..611a749
 --- /dev/null
 +++ b/ws/test/WsTest.java
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,41 @@
 +package cz.zkouska.webshare;
 +
 +import java.nio.file.Files;
@@ -8301,6 +8500,13 @@ index 0000000..7480d38
 +            switch (c[0]) {
 +                case "film": got = Ws.isFilm(name, t, a) ? 1 : 0; break;
 +                case "epis": got = Ws.isEpisode(name, t, a, b) ? 1 : 0; break;
++                case "pair": {
++                    int[] k = new int[5];
++                    for (int i = 0; i < 5; i++) k[i] = Integer.parseInt(t.get(i));
++                    int[] f = Ws.numbers(name, Arrays.asList("Tlapková patrola", "PAW Patrol"), k[0]);
++                    got = f == null ? 0 : Ws.fitsPair(f, k[1], k[2], k[3], k[4]);
++                    break;
++                }
 +                case "czna": got = Ws.czechName(name) ? 1 : 0; break;
 +                case "engn": got = Ws.englishName(name) ? 1 : 0; break;
 +                case "play": got = Ws.PLAY.matcher(name).matches() ? 1 : 0; break;
@@ -8317,10 +8523,10 @@ index 0000000..7480d38
 +}
 diff --git a/ws/test/cases.tsv b/ws/test/cases.tsv
 new file mode 100644
-index 0000000..38be3dd
+index 0000000..4f45c29
 --- /dev/null
 +++ b/ws/test/cases.tsv
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,58 @@
 +film	1	Kaskadér|The Fall Guy	2024	0	The Fall Guy.2024.CZ.2160p.DV.WebDL.kom.mkv
 +film	1	Kaskadér|The Fall Guy	2024	0	Kaskadér.The.Fall.Guy.2024.1080p.WEBrip.DD 5.1.CZdabing.mkv
 +film	0	Kaskadér|The Fall Guy	2024	0	The.Fall.Guy.2024.HDCAM.c1nem4.x264-SUNSCREEN.mkv
@@ -8363,22 +8569,46 @@ index 0000000..38be3dd
 +play	0	-	0	0	/play/manifest.json
 +play	0	-	0	0	/play/abc123XYZ/stream/series/tt0108778:2:4.json
 +play	0	-	0	0	/play/abc123XYZ/x/manifest.json
++epis	1	Tlapková patrola|PAW Patrol	5	33	Paw.Patrol.S05E33E34.Mission.Paw.720p.mkv
++epis	1	Tlapková patrola|PAW Patrol	5	34	Paw.Patrol.S05E33E34.Mission.Paw.720p.mkv
++epis	0	Tlapková patrola|PAW Patrol	5	35	Paw.Patrol.S05E33E34.Mission.Paw.720p.mkv
++epis	1	Tlapková patrola|PAW Patrol	5	4	PAW Patrol S05E03-04.mkv
++epis	0	Tlapková patrola|PAW Patrol	5	21	PAW Patrol S05E03-2160p.mkv
++epis	0	Tlapková patrola|PAW Patrol	5	4	PAW Patrol S05E03-4k.mkv
++epis	1	Tlapková patrola|PAW Patrol	5	3	PAW Patrol S05E03-4k.mkv
++pair	2	11|3|2|0|2	0	0	Tlapková patrola S11E02-cz.mkv
++pair	3	11|3|2|0|2	0	0	Tlapková patrola S11E03-cz.mkv
++pair	0	11|3|2|0|2	0	0	Tlapková patrola S11E04-cz.mkv
++pair	1	11|1|1|0|2	0	0	Tlapková patrola S11E01-cz.mkv
++pair	2	11|2|1|1|2	0	0	Tlapková patrola S11E01-cz.mkv
++pair	1	2|47|24|0|2	0	0	Tlapková patrola S02E24A Tlapky zachraňují pizzu.mp4
++pair	0	2|48|24|1|2	0	0	Tlapková patrola S02E24A Tlapky zachraňují pizzu.mp4
++pair	1	1|10|5|1|2	0	0	Tlapkova patrola S01E05ab CZ.avi
++pair	1	1|19|10|0|1	0	0	Tlapková patrola S01E10.mkv
 diff --git a/ws/test/check.py b/ws/test/check.py
 new file mode 100644
-index 0000000..a1ca803
+index 0000000..79c8d07
 --- /dev/null
 +++ b/ws/test/check.py
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,25 @@
 +import os, sys
 +sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mac'))
 +import webshare_addon as w
 +bad = 0
++
++
++def pair(name, season, *a):
++    n = w.numbers(name, ['Tlapková patrola', 'PAW Patrol'], season)
++    return n and w.fits_pair(n, *a) or 0
++
++
 +for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cases.tsv')):
 +    k, want, t, a, b, name = l.rstrip('\n').split('\t')
 +    t, a, b = t.split('|'), int(a), int(b)
 +    got = w.is_film(name, t, a) if k == 'film' else w.is_episode(name, t, a, b) if k == 'epis' else w.czech_name(name) if k == 'czna' \
 +        else w.foreign_name(name) if k == 'forn' \
 +        else w.english_name(name) if k == 'engn' \
++        else pair(name, *map(int, t)) if k == 'pair' \
 +        else w.PLAY.fullmatch(name) is not None if k == 'play' \
 +        else w.name_level(name) if k == 'levl' else w.md5crypt(t[0], t[1]) == name
 +    if int(got) != int(want):

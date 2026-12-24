@@ -544,10 +544,10 @@ index 0000000..4163807
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..f497b31
+index 0000000..9f83c7b
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,611 @@
+@@ -0,0 +1,614 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -634,6 +634,7 @@ index 0000000..f497b31
 +                x.episode = v.optInt("episode", v.optInt("number", 0));
 +                if (x.season <= 0 || x.episode <= 0) continue;   // specials
 +                if (x.season < season || (x.season == season && x.episode <= episode)) continue;
++                if (x.season == season && Watched.inThisFile(x.episode)) continue;   // two stories in one file
 +                x.id = v.optString("id", id + ":" + x.season + ":" + x.episode);
 +                String name = v.optString("name", v.optString("title", ""));
 +                x.label = String.format(Locale.ROOT, "S%02dE%02d", x.season, x.episode) + (name.isEmpty() ? "" : " · " + name);
@@ -927,7 +928,9 @@ index 0000000..f497b31
 +        String what = url.substring(url.lastIndexOf('/') + 1);   // manifest.json or <id>.json, never the secret config
 +        try (okhttp3.Response r = c.newCall(new okhttp3.Request.Builder().url(url)
 +                .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) Stremio").build()).execute()) {
-+            String body = r.body() == null ? "" : r.body().string();
++            // an addon's answer, not a whole film that something redirected us to
++            if (r.body() != null && (r.body().contentLength() > 8_000_000 || r.header("Content-Type", "").startsWith("video/"))) return null;
++            String body = r.body() == null ? "" : r.peekBody(8_000_000).string();
 +            if (!what.equals("manifest.json") || !r.isSuccessful())
 +                Log.d(TAG, "next episode: " + what + " -> HTTP " + r.code() + ", " + body.length() + " B, "
 +                        + (System.currentTimeMillis() - t0) + " ms");
@@ -1208,7 +1211,7 @@ index 0000000..d52ac35
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..1f39f75 100644
+index 97673c7..3f8b147 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -183,6 +183,9 @@ public class PlayerActivity extends Activity {
@@ -1285,7 +1288,7 @@ index 97673c7..1f39f75 100644
                  }
  
                  mPrefs.updateMedia(this, uri, type);
-@@ -308,12 +336,28 @@ public class PlayerActivity extends Activity {
+@@ -308,12 +336,29 @@ public class PlayerActivity extends Activity {
                      searchSubtitles();
                  }
  
@@ -1294,6 +1297,7 @@ index 97673c7..1f39f75 100644
 +                    NextEpisode.reset();
 +                    Tmdb.reset();
 +                    if (czDub) Tmdb.nativeLang = "cs";
++                    Resume.reset();
 +                    pausedAt = 0;
 +                    StremioUi.clearSleepAtEnd();
 +                    StremioUi.audioDelayMs = 0;
@@ -1314,7 +1318,7 @@ index 97673c7..1f39f75 100644
                  }
              }
              focusPlay = true;
-@@ -329,6 +373,9 @@ public class PlayerActivity extends Activity {
+@@ -329,6 +374,9 @@ public class PlayerActivity extends Activity {
          playerView.setShowPreviousButton(false);
          playerView.setShowFastForwardButton(false);
          playerView.setShowRewindButton(false);
@@ -1324,7 +1328,7 @@ index 97673c7..1f39f75 100644
  
          playerView.setRepeatToggleModes(Player.REPEAT_MODE_ONE);
  
-@@ -618,7 +665,11 @@ public class PlayerActivity extends Activity {
+@@ -618,7 +666,11 @@ public class PlayerActivity extends Activity {
          final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
  
          controls.addView(buttonOpen);
@@ -1337,7 +1341,7 @@ index 97673c7..1f39f75 100644
          controls.addView(buttonAspectRatio);
          if (Utils.isPiPSupported(this) && buttonPiP != null) {
              controls.addView(buttonPiP);
-@@ -660,7 +711,7 @@ public class PlayerActivity extends Activity {
+@@ -660,7 +712,7 @@ public class PlayerActivity extends Activity {
                  }
  
                  if (controllerVisible && playerView.isControllerFullyVisible()) {
@@ -1346,7 +1350,7 @@ index 97673c7..1f39f75 100644
                          TapTargetView.showFor(PlayerActivity.this,
                                  TapTarget.forView(buttonOpen, getString(R.string.onboarding_open_title), getString(R.string.onboarding_open_description))
                                          .outerCircleColor(R.color.green)
-@@ -752,6 +803,12 @@ public class PlayerActivity extends Activity {
+@@ -752,6 +804,12 @@ public class PlayerActivity extends Activity {
      public void onStop() {
          super.onStop();
          alive = false;
@@ -1359,7 +1363,7 @@ index 97673c7..1f39f75 100644
          if (Build.VERSION.SDK_INT >= 31) {
              playerView.removeCallbacks(barsHider);
          }
-@@ -763,35 +820,43 @@ public class PlayerActivity extends Activity {
+@@ -763,35 +821,45 @@ public class PlayerActivity extends Activity {
      @Override
      public void onBackPressed() {
          restorePlayStateAllowed = false;
@@ -1388,7 +1392,7 @@ index 97673c7..1f39f75 100644
 -                    }
 -                }
 -            }
-+            intent.putExtra(API_END_BY, playbackFinished || bingeSwitched ? "playback_completion" : "user");
++            intent.putExtra(API_END_BY, playbackFinished && !bingeSwitched ? "playback_completion" : "user");
 +            long pos = -1, dur = -1;
 +            if (player != null) {
 +                if (player.getDuration() != C.TIME_UNSET) dur = player.getDuration();
@@ -1396,9 +1400,11 @@ index 97673c7..1f39f75 100644
 +            }
 +            if (pos <= 0 && lastKnownPos > 0) pos = lastKnownPos;
 +            if (dur <= 0 && lastKnownDur > 0) dur = lastKnownDur;
-+            if (dur > 0) intent.putExtra(API_DURATION, (int) dur);
-+            // after "další díl" played here, the position belongs to another episode than the one Stremio sent
++            if (dur > 0 && !bingeSwitched) intent.putExtra(API_DURATION, (int) dur);
++            // After "další díl" played here, the position belongs to another episode than the one Stremio sent; nor is it
++            // "completion", or Stremio would start the next episode over the user's Back. Watched tells Stremio the rest.
 +            if (!playbackFinished && !bingeSwitched && pos >= 0) intent.putExtra(API_POSITION, (int) pos);
++            Watched.closing(this, Resume.video(), pos, dur, bingeSwitched || czDub);
              setResult(Activity.RESULT_OK, intent);
 +            android.util.Log.d("Titulky", "result: position=" + pos + " duration=" + dur + " finished=" + playbackFinished);
          }
@@ -1420,7 +1426,7 @@ index 97673c7..1f39f75 100644
      @Override
      protected void onNewIntent(Intent intent) {
          super.onNewIntent(intent);
-@@ -801,11 +866,33 @@ public class PlayerActivity extends Activity {
+@@ -801,11 +869,34 @@ public class PlayerActivity extends Activity {
              final String type = intent.getType();
              final Uri uri = intent.getData();
  
@@ -1436,6 +1442,7 @@ index 97673c7..1f39f75 100644
 +                        apiAccess = true;
 +                        mPrefs.setPersistent(false);
 +                        intentReturnResult = b.getBoolean(API_RETURN_RESULT);
++                        Resume.reset();
 +                        playbackFinished = false;
 +                        bingeSwitched = false;
 +                        StremioUi.audioDelayMs = 0;
@@ -1454,7 +1461,7 @@ index 97673c7..1f39f75 100644
                      searchSubtitles();
                  }
                  focusPlay = true;
-@@ -824,9 +911,14 @@ public class PlayerActivity extends Activity {
+@@ -824,9 +915,14 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -1469,7 +1476,7 @@ index 97673c7..1f39f75 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_MEDIA_PLAY:
              case KeyEvent.KEYCODE_MEDIA_PAUSE:
-@@ -868,46 +960,44 @@ public class PlayerActivity extends Activity {
+@@ -868,46 +964,44 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_LEFT:
              case KeyEvent.KEYCODE_BUTTON_L2:
              case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -1543,7 +1550,7 @@ index 97673c7..1f39f75 100644
              case KeyEvent.KEYCODE_BACK:
                  if (isTvBox) {
                      if (controllerVisible && player != null && player.isPlaying()) {
-@@ -932,6 +1022,8 @@ public class PlayerActivity extends Activity {
+@@ -932,6 +1026,8 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean onKeyUp(int keyCode, KeyEvent event) {
@@ -1552,7 +1559,7 @@ index 97673c7..1f39f75 100644
          switch (keyCode) {
              case KeyEvent.KEYCODE_VOLUME_UP:
              case KeyEvent.KEYCODE_VOLUME_DOWN:
-@@ -943,6 +1035,13 @@ public class PlayerActivity extends Activity {
+@@ -943,6 +1039,13 @@ public class PlayerActivity extends Activity {
              case KeyEvent.KEYCODE_DPAD_RIGHT:
              case KeyEvent.KEYCODE_BUTTON_R2:
              case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
@@ -1566,7 +1573,7 @@ index 97673c7..1f39f75 100644
                  if (!isScrubbing) {
                      playerView.postDelayed(playerView.textClearRunnable, 1000);
                  }
-@@ -953,6 +1052,10 @@ public class PlayerActivity extends Activity {
+@@ -953,6 +1056,10 @@ public class PlayerActivity extends Activity {
  
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -1577,7 +1584,7 @@ index 97673c7..1f39f75 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1068,6 +1171,12 @@ public class PlayerActivity extends Activity {
+@@ -1068,6 +1175,12 @@ public class PlayerActivity extends Activity {
          apiAccess = false;
          apiAccessPartial = false;
          apiTitle = null;
@@ -1590,7 +1597,7 @@ index 97673c7..1f39f75 100644
          apiSubs.clear();
          mPrefs.setPersistent(true);
      }
-@@ -1179,6 +1288,13 @@ public class PlayerActivity extends Activity {
+@@ -1179,6 +1292,13 @@ public class PlayerActivity extends Activity {
      public void initializePlayer() {
          boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
          haveMedia = mPrefs.mediaUri != null;
@@ -1604,7 +1611,7 @@ index 97673c7..1f39f75 100644
  
          if (player != null) {
              player.removeListener(playerListener);
-@@ -1220,17 +1336,59 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1340,59 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -1667,7 +1674,7 @@ index 97673c7..1f39f75 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1238,9 +1396,9 @@ public class PlayerActivity extends Activity {
+@@ -1238,9 +1400,9 @@ public class PlayerActivity extends Activity {
                  String userInfo = mPrefs.mediaUri.getUserInfo();
                  if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
@@ -1679,7 +1686,7 @@ index 97673c7..1f39f75 100644
                  }
              }
          }
-@@ -1387,6 +1545,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1549,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -1690,7 +1697,7 @@ index 97673c7..1f39f75 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1427,6 +1589,12 @@ public class PlayerActivity extends Activity {
+@@ -1427,6 +1593,12 @@ public class PlayerActivity extends Activity {
      }
  
      private class PlayerListener implements Player.Listener {
@@ -1703,7 +1710,7 @@ index 97673c7..1f39f75 100644
          @Override
          public void onAudioSessionIdChanged(int audioSessionId) {
              try {
-@@ -1469,11 +1637,47 @@ public class PlayerActivity extends Activity {
+@@ -1469,11 +1641,47 @@ public class PlayerActivity extends Activity {
              if (!isPlaying) {
                  PlayerActivity.locked = false;
              }
@@ -1751,7 +1758,7 @@ index 97673c7..1f39f75 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1485,6 +1689,7 @@ public class PlayerActivity extends Activity {
+@@ -1485,6 +1693,7 @@ public class PlayerActivity extends Activity {
              setEndControlsVisible(haveMedia && (state == Player.STATE_ENDED || isNearEnd));
  
              if (state == Player.STATE_READY) {
@@ -1759,7 +1766,7 @@ index 97673c7..1f39f75 100644
                  frameRendered = true;
  
                  if (videoLoading) {
-@@ -1575,8 +1780,9 @@ public class PlayerActivity extends Activity {
+@@ -1575,8 +1784,9 @@ public class PlayerActivity extends Activity {
                  }
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
@@ -1770,7 +1777,7 @@ index 97673c7..1f39f75 100644
                  }
              }
          }
-@@ -1587,7 +1793,17 @@ public class PlayerActivity extends Activity {
+@@ -1587,7 +1797,17 @@ public class PlayerActivity extends Activity {
              if (error instanceof ExoPlaybackException) {
                  final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                  if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
@@ -1789,7 +1796,7 @@ index 97673c7..1f39f75 100644
                      return;
                  }
                  if (controllerVisible && controllerVisibleFully) {
-@@ -1599,6 +1815,92 @@ public class PlayerActivity extends Activity {
+@@ -1599,6 +1819,92 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -1882,7 +1889,7 @@ index 97673c7..1f39f75 100644
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +2115,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2119,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -1890,7 +1897,7 @@ index 97673c7..1f39f75 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2273,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2277,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
@@ -1900,10 +1907,10 @@ index 97673c7..1f39f75 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/Resume.java b/app/src/main/java/com/brouken/player/Resume.java
 new file mode 100644
-index 0000000..8e5277d
+index 0000000..7e458fd
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Resume.java
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,69 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -1929,12 +1936,18 @@ index 0000000..8e5277d
 +        return c.getSharedPreferences("resume", Context.MODE_PRIVATE);
 +    }
 +
++    static String video() {
++        return id;
++    }
++
 +    static void reset() {
 +        id = null;
++        Watched.reset();
 +    }
 +
 +    /** The video is recognised (any thread): jump to where it was left, unless Stremio already started us further on. */
 +    static void identified(PlayerActivity a, String videoId) {
++        Watched.opened(a, videoId);
 +        a.runOnUiThread(() -> {
 +            id = videoId;
 +            long saved = prefs(a).getLong(videoId, 0);
@@ -1951,6 +1964,7 @@ index 0000000..8e5277d
 +    static void tick(Context c, long pos, long dur) {
 +        String v = id;
 +        if (v == null || dur <= 0) return;
++        Watched.tick(c, v, pos, dur);
 +        long t = System.currentTimeMillis();
 +        if (t - lastSave < 10_000) return;
 +        lastSave = t;
@@ -4312,10 +4326,10 @@ index 0000000..1c21462
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..0ba4c38
+index 0000000..1be9d5a
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
-@@ -0,0 +1,517 @@
+@@ -0,0 +1,532 @@
 +package com.brouken.player;
 +
 +import android.net.Uri;
@@ -4454,6 +4468,13 @@ index 0000000..0ba4c38
 +
 +        // Talkies already knows the video (Czech dub from its kids' / documentary tabs): no search by title.
 +        String known = PlayerActivity.imdbVideo;
++        boolean fromLink = false;
++        // Our Webshare addon says in its link which video it is: files are often numbered otherwise than Stremio's episodes.
++        if (mediaUri.isHierarchical() && "127.0.0.1".equals(mediaUri.getHost()) && mediaUri.getPort() == 11580) {
++            String v = mediaUri.getQueryParameter("v"), all = mediaUri.getQueryParameter("all");
++            if (v != null && v.matches("tt\\d+(:\\d+:\\d+)?")) { known = v; fromLink = true; }
++            if (v != null && all != null && all.matches("[0-9,]{1,20}")) Watched.together = all;
++        }
 +        String[] knownParts = known == null ? null : known.split(":");
 +        if (knownParts != null && knownParts[0].matches("tt\\d+")) {
 +            if (knownParts.length == 3) {
@@ -4489,6 +4510,14 @@ index 0000000..0ba4c38
 +        String[] found = isKnown
 +                ? new String[]{knownParts[0], shown.replaceAll("\\s*·?\\s*S\\d+\\s*E\\d+$", "")}
 +                : findImdb(client, type, query, year);
++        if (fromLink) {   // the real name rather than the file's
++            try {
++                String real = new org.json.JSONObject(get(client, "https://v3-cinemeta.strem.io/meta/" + type + "/" + found[0] + ".json"))
++                        .getJSONObject("meta").optString("name");
++                if (!real.isEmpty()) found[1] = real;
++            } catch (Exception ignored) {
++            }
++        }
 +        if (found == null && !series) {
 +            found = findImdb(client, "series", query, year);
 +            if (found != null) type = "series";
@@ -4835,10 +4864,10 @@ index 0000000..0ba4c38
 +}
 diff --git a/app/src/main/java/com/brouken/player/Tmdb.java b/app/src/main/java/com/brouken/player/Tmdb.java
 new file mode 100644
-index 0000000..412e8b4
+index 0000000..1439230
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Tmdb.java
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,225 @@
 +package com.brouken.player;
 +
 +import android.util.Log;
@@ -4937,6 +4966,17 @@ index 0000000..412e8b4
 +        }
 +    }
 +
++    /** A film's TMDB number, or null. Background thread. */
++    static String idOf(android.content.Context c, OkHttpClient client, String imdbId) {
++        try {
++            String key = key(c);
++            JSONArray r = key == null ? null : get(client, key, "/find/" + imdbId + "?external_source=imdb_id").optJSONArray("movie_results");
++            return r == null || r.length() == 0 ? null : String.valueOf(r.getJSONObject(0).getInt("id"));
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
 +    // ------------------------------------------------------------------ Czech / Slovak film
 +
 +    /** A Czech dub from Talkies that needs no lookup (iVysílání). */
@@ -5021,7 +5061,7 @@ index 0000000..412e8b4
 +
 +    // ------------------------------------------------------------------ http
 +
-+    private static String key(PlayerActivity a) {
++    private static String key(android.content.Context a) {
 +        try {
 +            File dir = a.getExternalFilesDir(null);
 +            if (dir == null) return null;
@@ -5051,6 +5091,295 @@ index 0000000..412e8b4
 +            ResponseBody body = r.body();
 +            return new JSONObject(body == null ? "{}" : body.string());
 +        }
++    }
++}
+diff --git a/app/src/main/java/com/brouken/player/Watched.java b/app/src/main/java/com/brouken/player/Watched.java
+new file mode 100644
+index 0000000..37b1441
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/Watched.java
+@@ -0,0 +1,283 @@
++package com.brouken.player;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.util.Base64;
++import android.util.Log;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.text.SimpleDateFormat;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Date;
++import java.util.HashSet;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import java.util.TimeZone;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.TimeUnit;
++import java.util.zip.Deflater;
++import java.util.zip.Inflater;
++
++import okhttp3.MediaType;
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.RequestBody;
++import okhttp3.Response;
++
++/**
++ * Stremio's ticks. Stremio only learns about the video it started itself: not about the next episodes played here, nor
++ * anything when Android has killed it meanwhile. So what was seen (90 %) is written to the user's Stremio library directly.
++ * What was marked in the last three days is kept here and put back should Stremio overwrite it with its older copy.
++ * The key is files/stremio_key.txt in the app's external files dir, never in the APK and never logged. Without it nothing happens.
++ */
++final class Watched {
++    private static final String TAG = "Titulky", API = "https://api.strem.io/api/";
++    private static final long KEEP = 3 * 24 * 3600_000L;
++    private static final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
++
++    /** Other stories in the same file ("3,4": two short episodes in one broadcast), from our Webshare addon's link. */
++    static volatile String together = "";
++    private static volatile String done;
++    /** The film or series something was marked in lately (this run of the player). */
++    private static volatile String markedId = "";
++    private static volatile long markedAt;
++
++    private Watched() { }
++
++    static void reset() {
++        done = null;
++        together = "";
++    }
++
++    static boolean inThisFile(int episode) {
++        return ("," + together + ",").contains("," + episode + ",");
++    }
++
++    /** From the UI tick: nine tenths seen = seen. */
++    static void tick(Context c, String video, long pos, long dur) {
++        if (video == null || !video.startsWith("tt") || video.equals(done) || dur < 120_000 || pos < dur * 9 / 10) return;
++        done = video;
++        Set<String> all = new LinkedHashSet<>();
++        String[] p = video.split(":");
++        if (p.length == 3) for (String e : together.split(",")) if (!e.isEmpty()) all.add(p[0] + ":" + p[1] + ":" + e);
++        all.add(video);
++        SharedPreferences.Editor ed = prefs(c).edit();
++        for (String v : all) ed.putLong(v, System.currentTimeMillis());
++        ed.apply();
++        Log.d(TAG, "watched: " + all);
++        markedId = p[0];
++        markedAt = System.currentTimeMillis();
++        final Context app = c.getApplicationContext();
++        worker.execute(() -> sync(app, p[0], true, null, 0, 0));
++    }
++
++    /**
++     * The player closes: once Stremio has stored its own version, look whether the ticks are still there.
++     * An episode started here and left in the middle becomes the one to continue with.
++     */
++    static void closing(Context c, String video, long pos, long dur, boolean startedHere) {
++        if (video == null || !video.startsWith("tt")) return;
++        final Context app = c.getApplicationContext();
++        final boolean middle = startedHere && !video.equals(done) && pos > 60_000 && dur > 0;
++        final String id = video.split(":")[0];
++        final boolean justSeen = id.equals(markedId) && System.currentTimeMillis() - markedAt < 6 * 3600_000L;
++        worker.schedule(() -> sync(app, id, justSeen, middle ? video : null, pos, dur), 12, TimeUnit.SECONDS);
++    }
++
++    /** At the start of a video: ticks that got lost since. */
++    static void opened(Context c, String video) {
++        if (video == null || !video.startsWith("tt")) return;
++        final Context app = c.getApplicationContext();
++        worker.schedule(() -> sync(app, video.split(":")[0], false, null, 0, 0), 30, TimeUnit.SECONDS);
++    }
++
++    private static SharedPreferences prefs(Context c) {
++        return c.getSharedPreferences("watched", Context.MODE_PRIVATE);
++    }
++
++    private static String key(Context c) {
++        File f = new File(c.getExternalFilesDir(null), "stremio_key.txt");
++        if (!f.exists() || f.length() > 1000) return null;
++        byte[] b = new byte[1000];
++        try (FileInputStream in = new FileInputStream(f)) {
++            int n = in.read(b);
++            return n <= 0 ? null : new String(b, 0, n, "UTF-8").trim();
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    private static final OkHttpClient http = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
++
++    private static Object api(String method, JSONObject body) throws Exception {
++        try (Response r = http.newCall(new Request.Builder().url(API + method)
++                .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build()).execute()) {
++            JSONObject o = new JSONObject(r.body() == null ? "" : r.body().string());
++            if (!o.has("result")) throw new java.io.IOException(method + " refused, HTTP " + r.code());
++            return o.get("result");
++        }
++    }
++
++    private static void sync(Context c, String id, boolean advance, String partial, long pos, long dur) {
++        String key = key(c);
++        if (key == null) return;
++        try {
++            Set<String> seen = new HashSet<>();
++            SharedPreferences.Editor ed = prefs(c).edit();
++            for (java.util.Map.Entry<String, ?> e : prefs(c).getAll().entrySet()) {
++                if (System.currentTimeMillis() - (Long) e.getValue() > KEEP) ed.remove(e.getKey());
++                else if (e.getKey().split(":")[0].equals(id)) seen.add(e.getKey());
++            }
++            ed.apply();
++            if (seen.isEmpty() && partial == null) return;
++            boolean series = false;
++            for (String s : seen) series |= s.contains(":");
++            series |= partial != null && partial.contains(":");
++
++            JSONArray items = (JSONArray) api("datastoreGet", new JSONObject().put("authKey", key).put("collection", "libraryItem")
++                    .put("ids", new JSONArray().put(id)).put("all", false));
++            JSONArray changed = new JSONArray();
++            if (series) {
++                JSONObject meta = meta("series", id);
++                JSONObject item = items.length() > 0 ? items.getJSONObject(0) : fresh(meta, id, "series");
++                if (episodes(item, meta, seen, advance, partial, pos, dur)) changed.put(item);
++            } else {
++                String tmdb = Tmdb.idOf(c, http, id);   // a film opened from the TMDB catalogue is stored under that number
++                if (tmdb != null) {
++                    JSONArray more = (JSONArray) api("datastoreGet", new JSONObject().put("authKey", key).put("collection", "libraryItem")
++                            .put("ids", new JSONArray().put("tmdb:" + tmdb)).put("all", false));
++                    for (int i = 0; i < more.length(); i++) items.put(more.get(i));
++                }
++                if (items.length() == 0) items.put(fresh(meta("movie", id), id, "movie"));
++                for (int i = 0; i < items.length(); i++) if (film(items.getJSONObject(i), advance)) changed.put(items.get(i));
++            }
++            if (changed.length() == 0) return;
++            for (int i = 0; i < changed.length(); i++) changed.getJSONObject(i).put("_mtime", now());
++            api("datastorePut", new JSONObject().put("authKey", key).put("collection", "libraryItem").put("changes", changed));
++            Log.d(TAG, "watched: written to Stremio, " + id + (partial == null ? "" : ", continue with " + partial));
++        } catch (Exception e) {
++            Log.w(TAG, "watched: not written, " + e.getClass().getSimpleName() + (e instanceof java.io.IOException ? " " + e.getMessage() : ""));
++        }
++    }
++
++    private static String now() {
++        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT);
++        f.setTimeZone(TimeZone.getTimeZone("UTC"));
++        return f.format(new Date());
++    }
++
++    private static JSONObject meta(String type, String id) throws Exception {
++        try (Response r = http.newCall(new Request.Builder().url("https://v3-cinemeta.strem.io/meta/" + type + "/" + id + ".json").build()).execute()) {
++            return new JSONObject(r.body() == null ? "" : r.body().string()).getJSONObject("meta");
++        }
++    }
++
++    /** Something Stremio has never opened (from Talkies' tabs): stored like Stremio does, not as added to the library. */
++    private static JSONObject fresh(JSONObject meta, String id, String type) throws JSONException {
++        return new JSONObject().put("_id", id).put("name", meta.optString("name")).put("type", type).put("poster", meta.optString("poster"))
++                .put("posterShape", "poster").put("removed", true).put("temp", true).put("_ctime", now()).put("_mtime", now())
++                .put("background", "").put("logo", "").put("year", "")
++                .put("state", new JSONObject().put("lastWatched", now()).put("timeWatched", 0).put("timeOffset", 0).put("overallTimeWatched", 0)
++                        .put("timesWatched", 0).put("flaggedWatched", 0).put("duration", 0).put("video_id", "").put("watched", "")
++                        .put("noNotif", false).put("season", 0).put("episode", 0));
++    }
++
++    private static boolean film(JSONObject item, boolean advance) throws JSONException {
++        JSONObject s = item.getJSONObject("state");
++        boolean near = advance && s.optLong("timeOffset") > 0;   // seen to the end: nothing left to continue with
++        if (s.optInt("timesWatched") > 0 && s.optInt("flaggedWatched") > 0 && !near) return false;
++        s.put("timesWatched", Math.max(1, s.optInt("timesWatched"))).put("flaggedWatched", 1).put("lastWatched", now());
++        if (advance) s.put("timeOffset", 0);
++        return true;
++    }
++
++    private static boolean episodes(JSONObject item, JSONObject meta, Set<String> seen, boolean advance, String partial, long pos, long dur) throws Exception {
++        JSONObject s = item.getJSONObject("state");
++        List<JSONObject> videos = new ArrayList<>();
++        JSONArray v = meta.getJSONArray("videos");
++        for (int i = 0; i < v.length(); i++) videos.add(v.getJSONObject(i));
++        Collections.sort(videos, (a, b) -> a.optInt("season") != b.optInt("season") ? a.optInt("season") - b.optInt("season") : number(a) - number(b));
++        List<String> ids = new ArrayList<>();
++        for (JSONObject x : videos) ids.add(x.optString("id"));
++
++        boolean[] on = read(s.isNull("watched") ? "" : s.optString("watched"), ids);
++        if (on == null) {
++            Log.w(TAG, "watched: Stremio's record not understood, left alone");
++            return false;
++        }
++        int added = 0, last = -1;
++        for (String x : seen) {
++            int i = ids.indexOf(x);
++            if (i < 0) continue;
++            if (!on[i]) added++;
++            on[i] = true;
++            last = Math.max(last, i);
++        }
++        boolean change = added > 0;
++        if (added > 0) {
++            String w = write(on, ids);
++            if (!java.util.Arrays.equals(on, read(w, ids))) throw new IllegalStateException("own check");
++            s.put("watched", w).put("timesWatched", s.optInt("timesWatched") + added).put("lastWatched", now());
++        }
++        String current = s.optString("video_id");
++        if (partial != null && ids.contains(partial)) {
++            s.put("video_id", partial).put("timeOffset", pos).put("duration", dur).put("lastWatched", now());
++            change = true;
++        } else if (advance && last >= 0 && (current.isEmpty() || seen.contains(current)) && last + 1 < ids.size()) {
++            // as Stremio does it: the next episode, just begun
++            s.put("video_id", ids.get(last + 1)).put("timeOffset", 1).put("timeWatched", 0);
++            change = true;
++        }
++        return change;
++    }
++
++    private static int number(JSONObject v) {
++        return v.optInt("episode", v.optInt("number"));
++    }
++
++    /** Stremio's record "<last seen video>:<its place>:<bits>" → which of the videos are seen; null when it can't be read. */
++    private static boolean[] read(String w, List<String> ids) {
++        boolean[] on = new boolean[ids.size()];
++        if (w.isEmpty()) return on;
++        try {
++            int b = w.lastIndexOf(':'), a = w.lastIndexOf(':', b - 1);
++            int at = ids.indexOf(w.substring(0, a));
++            if (at < 0) return null;
++            int shift = at - (Integer.parseInt(w.substring(a + 1, b)) - 1);   // episodes added to the list since
++            Inflater z = new Inflater();
++            z.setInput(Base64.decode(w.substring(b + 1), Base64.DEFAULT));
++            byte[] buf = new byte[8192];
++            int n = z.inflate(buf);
++            z.end();
++            for (int i = 0; i < n * 8; i++)
++                if ((buf[i / 8] >> (i % 8) & 1) != 0 && i + shift >= 0 && i + shift < on.length) on[i + shift] = true;
++            return on;
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    private static String write(boolean[] on, List<String> ids) {
++        byte[] raw = new byte[(on.length + 7) / 8];
++        int last = 0;
++        for (int i = 0; i < on.length; i++) if (on[i]) { raw[i / 8] |= 1 << (i % 8); last = i; }
++        Deflater z = new Deflater();
++        z.setInput(raw);
++        z.finish();
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        byte[] buf = new byte[1024];
++        while (!z.finished()) out.write(buf, 0, z.deflate(buf));
++        z.end();
++        return ids.get(last) + ":" + (last + 1) + ":" + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
 +    }
 +}
 diff --git a/app/src/main/res/drawable/st_audio.xml b/app/src/main/res/drawable/st_audio.xml
