@@ -732,10 +732,10 @@ index 0000000..4163807
 +}
 diff --git a/app/src/main/java/com/brouken/player/NextEpisode.java b/app/src/main/java/com/brouken/player/NextEpisode.java
 new file mode 100644
-index 0000000..4c9969d
+index 0000000..e52e48e
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/NextEpisode.java
-@@ -0,0 +1,730 @@
+@@ -0,0 +1,740 @@
 +package com.brouken.player;
 +
 +import android.content.Intent;
@@ -1225,10 +1225,20 @@ index 0000000..4c9969d
 +            String p = Uri.parse(st.optString("url")).getPath();
 +            if (path.equals(p)) return st;
 +        }
++        // The very same file name first: a plain one ("The Hateful Eight (2015).mkv") is a part of many others' names.
++        if (!fn.isEmpty()) for (int i = 0; i < list.length(); i++) {
++            JSONObject st = list.optJSONObject(i);
++            JSONObject h = st == null ? null : st.optJSONObject("behaviorHints");
++            if (h != null && st.has("url") && fn.equals(bare(h.optString("filename")))) return st;
++        }
++        JSONObject named = null;
++        int names = 0;
 +        if (fn.length() > 8) for (int i = 0; i < list.length(); i++) {
 +            JSONObject st = list.optJSONObject(i);
-+            if (st != null && st.has("url") && bare(text(st)).contains(fn)) return st;
++            if (st == null || !st.has("url") || !bare(text(st)).contains(fn)) continue;
++            if (names++ == 0) named = st;
 +        }
++        if (names == 1 || (names > 1 && fn.length() >= 32)) return named;
 +        if (!byLink) return null;
 +        // Addons like Cineshare put a one-time token into each link, so no URL repeats. The file's own id still
 +        // does: take the stream sharing the longest start or end with ours, if clearly longer than any other's.
