@@ -40,10 +40,10 @@ index 1350868..3461624 100644
              android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|touchscreen"
 diff --git a/app/src/main/java/com/brouken/player/ContinueActivity.java b/app/src/main/java/com/brouken/player/ContinueActivity.java
 new file mode 100644
-index 0000000..22652d8
+index 0000000..27be22c
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/ContinueActivity.java
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,168 @@
 +package com.brouken.player;
 +
 +import android.app.Activity;
@@ -65,7 +65,7 @@ index 0000000..22652d8
 + * "Continue" from Talkies: plays what is unfinished straight away, from the same source and the same place. Where that is comes
 + * from the player's own memory or from Stremio, whichever is newer; an episode seen to its end goes on with the next one.
 + * When the source isn't known here (watched on another device) or is gone, Stremio's page of the title opens instead.
-+ * Intent extras: "id" (tt…), "type" ("movie" / "series"), "title".
++ * Intent extras: "id" (tt…), "type" ("movie" / "series"), "title", "link" (Stremio's own link to it).
 + */
 +public class ContinueActivity extends Activity {
 +    static final String EXTRA = "continued";
@@ -130,7 +130,8 @@ index 0000000..22652d8
 +        if (over || isFinishing()) return;
 +        over = true;
 +        Log.d(TAG, "continue: " + id + " opens in Stremio, " + why);
-+        NextEpisode.openStremio(getApplicationContext(), series ? "stremio:///detail/series/" + id : "stremio:///detail/movie/" + id + "/" + id);
++        String link = getIntent().getStringExtra("link");   // Stremio's own link knows the episode
++        NextEpisode.openStremio(getApplicationContext(), link != null && link.startsWith("stremio:///detail/") ? link : series ? "stremio:///detail/series/" + id : "stremio:///detail/movie/" + id + "/" + id);
 +        finish();
 +    }
 +
@@ -147,7 +148,8 @@ index 0000000..22652d8
 +        } catch (Exception e) {
 +            Log.d(TAG, "continue: Stremio doesn't answer, going by the player's memory");
 +        }
-+        boolean done = Watched.seenLately(this, mine);
++        // Seen to the end the last time; one seen earlier and now begun again isn't.
++        boolean done = Watched.seenLately(this, mine) && (pos == 0 || pos >= last.optLong("d", Long.MAX_VALUE) * 9 / 10);
 +        if (st != null) {
 +            String theirs = st.optString("video_id");
 +            if (!series || theirs.isEmpty() || !theirs.startsWith(id + ":")) theirs = series ? mine : id;
@@ -2218,7 +2220,7 @@ index 97673c7..aea7e42 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/Resume.java b/app/src/main/java/com/brouken/player/Resume.java
 new file mode 100644
-index 0000000..a02daa8
+index 0000000..8bfe6a1
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Resume.java
 @@ -0,0 +1,115 @@
@@ -2301,19 +2303,19 @@ index 0000000..a02daa8
 +        } else {
 +            e.putLong(v, pos);
 +            if (dur - pos < Math.max(180_000, dur / 20)) e.putLong("end|" + v, lastSave);
-+            remember(c, v);
++            remember(c, v, dur);
 +        }
 +        e.apply();
 +    }
 +
 +    /** The stream this film or series was watched from last, for "continue" from Talkies. Private storage only, never logged. */
-+    private static void remember(Context c, String v) {
++    private static void remember(Context c, String v, long dur) {
 +        PlayerActivity a = c instanceof PlayerActivity ? (PlayerActivity) c : null;
 +        if (a == null || stream == null || !v.startsWith("tt")) return;
 +        try {
 +            if (PlayerActivity.player != null && PlayerActivity.player.getVideoFormat() != null) height = PlayerActivity.player.getVideoFormat().height;
 +            c.getSharedPreferences("last", Context.MODE_PRIVATE).edit().putString(v.split(":")[0], new org.json.JSONObject().put("v", v)
-+                    .put("u", stream).put("f", file).put("h", height).put("t", a.apiTitle).put("cz", PlayerActivity.czDub)
++                    .put("u", stream).put("f", file).put("h", height).put("d", dur).put("t", a.apiTitle).put("cz", PlayerActivity.czDub)
 +                    .put("at", System.currentTimeMillis()).toString()).apply();
 +        } catch (org.json.JSONException ignored) {
 +        }
@@ -4688,7 +4690,7 @@ index 0000000..1c21462
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..f875000
+index 0000000..88c79ef
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 @@ -0,0 +1,533 @@
@@ -4872,7 +4874,7 @@ index 0000000..f875000
 +        String[] found = isKnown
 +                ? new String[]{knownParts[0], shown.replaceAll("\\s*·?\\s*S\\d+\\s*E\\d+$", ""), series ? null : year}
 +                : findImdb(client, type, query, year);
-+        if (fromLink) {   // the real name rather than the file's
++        if (isKnown && !PlayerActivity.czDub) {   // the real name rather than the file's
 +            try {
 +                String real = new org.json.JSONObject(get(client, "https://v3-cinemeta.strem.io/meta/" + type + "/" + found[0] + ".json"))
 +                        .getJSONObject("meta").optString("name");
