@@ -4331,7 +4331,7 @@ index 0000000..1c21462
 +}
 diff --git a/app/src/main/java/com/brouken/player/TitulkyFetcher.java b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 new file mode 100644
-index 0000000..1be9d5a
+index 0000000..3c01170
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/TitulkyFetcher.java
 @@ -0,0 +1,532 @@
@@ -4513,7 +4513,7 @@ index 0000000..1be9d5a
 +        String shown = name != null && !name.isEmpty() ? name : query;
 +        if (shown.isEmpty()) shown = NextEpisode.seriesName != null ? NextEpisode.seriesName : "Seriál";
 +        String[] found = isKnown
-+                ? new String[]{knownParts[0], shown.replaceAll("\\s*·?\\s*S\\d+\\s*E\\d+$", "")}
++                ? new String[]{knownParts[0], shown.replaceAll("\\s*·?\\s*S\\d+\\s*E\\d+$", ""), series ? null : year}
 +                : findImdb(client, type, query, year);
 +        if (fromLink) {   // the real name rather than the file's
 +            try {
