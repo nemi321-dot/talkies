@@ -2811,10 +2811,10 @@ index 0000000..3b50646
 +}
 diff --git a/app/src/main/java/com/brouken/player/Subs.java b/app/src/main/java/com/brouken/player/Subs.java
 new file mode 100644
-index 0000000..7ce332b
+index 0000000..a9dd2cc
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Subs.java
-@@ -0,0 +1,802 @@
+@@ -0,0 +1,807 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -3067,6 +3067,7 @@ index 0000000..7ce332b
 +                factorIndex = 0;
 +                return false;
 +            }
++            if (!userAdjusted && factorIndex == 0 && Math.abs(delayMs) < SURE_MS) delayMs = 0;   // a small shift made by an older version
 +            return true;
 +        } catch (Exception e) {
 +            return false;
@@ -3330,9 +3331,10 @@ index 0000000..7ce332b
 +        // Made for this very release at this frame rate: right as it is unless it is off by seconds. A small difference
 +        // then rather means that the embedded track itself runs early (seen: 0.65 s all through an episode).
 +        boolean same = tr.sameRelease && (prior == 0 || prior == -1);
-+        // how far the text would really move in the middle of what was heard so far
-+        long mid = r[n / 2];
-+        double moves = Math.abs((mid - bestD) / FACTORS[bestF] - (mid - delayMs) / factor());
++        // how far the text would really move, where it moves most in what was heard so far
++        double moves = 0;
++        for (long at : new long[]{r[0], r[n / 2], r[n - 1]})
++            moves = Math.max(moves, Math.abs((at - bestD) / FACTORS[bestF] - (at - delayMs) / factor()));
 +        boolean differs = bestF != factorIndex || moves >= (same ? 2000 : 300);
 +        boolean fast = !same && ratio >= 0.7 && peaks[bestF] >= 2 * noise[bestF] && bestScore >= nowScore + Math.max(8, n * 0.35);
 +        boolean slow = n >= (same ? 60 : 30) && ratio >= 0.35 && peaks[bestF] >= 1.5 * noise[bestF]
@@ -3363,8 +3365,9 @@ index 0000000..7ce332b
 +        }
 +        sugFactor = bestF;
 +        sugDelay = bestD;
-+        if (userAdjusted) {
-+            // the user set it by hand: leave it, just offer it in the panel
++        if (userAdjusted || moves < SURE_MS) {
++            // The user set it by hand, or the difference is small: just offer it in the panel. The embedded track's own
++            // sentences often start up to 0.7 s early or late, and each time that moved correct subtitles (0.65, 0.7, 0.4 s).
 +            status = "Návrh: " + suggestionText();
 +            return;
 +        }
@@ -3401,6 +3404,8 @@ index 0000000..7ce332b
 +    }
 +
 +    private static final int MIN_REF = 20;
++    /** A smaller shift than this is never made by itself. */
++    private static final int SURE_MS = 1000;
 +    /** So many sentences at least when the times come from the file's index. */
 +    static final int WHOLE_FILM = 100;
 +    private static int candF = -1;
