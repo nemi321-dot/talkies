@@ -2230,7 +2230,7 @@ index 97673c7..40e6ac1 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/Resume.java b/app/src/main/java/com/brouken/player/Resume.java
 new file mode 100644
-index 0000000..8ca9cc7
+index 0000000..9dae7da
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Resume.java
 @@ -0,0 +1,137 @@
@@ -2252,7 +2252,7 @@ index 0000000..8ca9cc7
 +    private static volatile String id;
 +    private static long lastSave;
 +    /** After this long away the film starts a little earlier, so that the scene comes back. */
-+    static final long LONG_PAUSE_MS = 15 * 60_000L;
++    static final long LONG_PAUSE_MS = 10 * 60_000L;
 +    static final long REWIND_MS = 5_000L;
 +    private static long lastPlayed;   // when the picture last moved: leaving long after pausing must not hide the pause
 +
@@ -2359,7 +2359,7 @@ index 0000000..8ca9cc7
 +        return saved == 0 ? 0 : saved - rewind(c, video);
 +    }
 +
-+    /** 5 s when it was last playing at least 15 minutes ago, otherwise 0. Saved places are always past the first minute. */
++    /** 5 s when it was last playing at least 10 minutes ago, otherwise 0. Saved places are always past the first minute. */
 +    private static long rewind(Context c, String video) {
 +        long t = prefs(c).getLong("t|" + video, 0);
 +        return t > 0 && System.currentTimeMillis() - t >= LONG_PAUSE_MS ? REWIND_MS : 0;
