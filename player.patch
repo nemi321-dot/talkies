@@ -1525,7 +1525,7 @@ index 0000000..d52ac35
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..aea7e42 100644
+index 97673c7..40e6ac1 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -183,6 +183,9 @@ public class PlayerActivity extends Activity {
@@ -1534,7 +1534,7 @@ index 97673c7..aea7e42 100644
      public Thread frameRateSwitchThread;
 +    /** When the user paused (elapsedRealtime), 0 = not paused; see onIsPlayingChanged. */
 +    private long pausedAt;
-+    private static final long PAUSE_REWIND_AFTER_MS = 3 * 60_000L;
++    private static final long PAUSE_REWIND_AFTER_MS = Resume.LONG_PAUSE_MS;
  
      public static boolean restoreControllerTimeout = false;
      public static boolean shortControllerTimeout = false;
@@ -2036,15 +2036,15 @@ index 97673c7..aea7e42 100644
                  PlayerActivity.locked = false;
              }
 +
-+            // Back after a long pause: start 10 s earlier so the scene comes back (not while buffering).
++            // Back after a long pause: start 5 s earlier so the scene comes back (not while buffering).
 +            if (!isPlaying && player != null && !player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_READY) {
-+                pausedAt = android.os.SystemClock.elapsedRealtime();
++                if (pausedAt == 0) pausedAt = android.os.SystemClock.elapsedRealtime();
 +            } else if (isPlaying) {
 +                if (pausedAt > 0 && android.os.SystemClock.elapsedRealtime() - pausedAt >= PAUSE_REWIND_AFTER_MS && player != null) {
 +                    long p = player.getCurrentPosition();
 +                    if (p > 15_000) {
-+                        player.seekTo(p - 10_000);
-+                        android.widget.Toast.makeText(PlayerActivity.this, "Po delší pauze vracím o 10 s", android.widget.Toast.LENGTH_SHORT).show();
++                        player.seekTo(p - Resume.REWIND_MS);
++                        android.widget.Toast.makeText(PlayerActivity.this, "Po delší pauze vracím o 5 s", android.widget.Toast.LENGTH_SHORT).show();
 +                        android.util.Log.d("Titulky", "pause rewind: " + (android.os.SystemClock.elapsedRealtime() - pausedAt) / 1000 + " s paused");
 +                    }
 +                }
@@ -2230,10 +2230,10 @@ index 97673c7..aea7e42 100644
      void searchSubtitles() {
 diff --git a/app/src/main/java/com/brouken/player/Resume.java b/app/src/main/java/com/brouken/player/Resume.java
 new file mode 100644
-index 0000000..8bfe6a1
+index 0000000..8ca9cc7
 --- /dev/null
 +++ b/app/src/main/java/com/brouken/player/Resume.java
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,137 @@
 +package com.brouken.player;
 +
 +import android.content.Context;
@@ -2251,6 +2251,10 @@ index 0000000..8bfe6a1
 +    private static final String TAG = "Titulky";
 +    private static volatile String id;
 +    private static long lastSave;
++    /** After this long away the film starts a little earlier, so that the scene comes back. */
++    static final long LONG_PAUSE_MS = 15 * 60_000L;
++    static final long REWIND_MS = 5_000L;
++    private static long lastPlayed;   // when the picture last moved: leaving long after pausing must not hide the pause
 +
 +    private Resume() {
 +    }
@@ -2265,6 +2269,7 @@ index 0000000..8bfe6a1
 +
 +    static void reset() {
 +        id = null;
++        lastPlayed = 0;
 +        stream = file = null;
 +        height = 0;
 +        Watched.reset();
@@ -2281,9 +2286,16 @@ index 0000000..8bfe6a1
 +            long nearEnd = prefs(a).getLong("end|" + videoId, 0);
 +            if (nearEnd > 0 && System.currentTimeMillis() - nearEnd > 2 * 3600_000L) return;
 +            long now = PlayerActivity.player.getCurrentPosition();
++            long back = rewind(a, videoId);
++            if (back > 0 && Math.abs(now - saved) < 15_000 && !a.getIntent().getBooleanExtra(ContinueActivity.EXTRA, false)) {
++                // Stremio itself started us at the same place (ContinueActivity has already taken the 5 s off)
++                PlayerActivity.player.seekTo(saved - back);
++                Log.d(TAG, "resume: long pause, 5 s back");
++                return;
++            }
 +            if (now > saved - 30_000 || now > 5 * 60_000) return;
-+            PlayerActivity.player.seekTo(saved);
-+            Log.d(TAG, "resume: " + videoId + " from " + (saved / 1000) + " s");
++            PlayerActivity.player.seekTo(saved - back);
++            Log.d(TAG, "resume: " + videoId + " from " + (saved / 1000) + " s, back " + back / 1000 + " s");
 +            Toast.makeText(a, "Pokračuji od " + fmt(saved), Toast.LENGTH_LONG).show();
 +        });
 +    }
@@ -2294,13 +2306,14 @@ index 0000000..8bfe6a1
 +        if (v == null || dur <= 0) return;
 +        Watched.tick(c, v, pos, dur);
 +        long t = System.currentTimeMillis();
++        lastPlayed = t;
 +        if (t - lastSave < 10_000) return;
 +        save(c, pos, dur);
 +    }
 +
 +    /** Seen to the end, or left for the next episode. */
 +    static void finished(Context c) {
-+        if (id != null) prefs(c).edit().remove(id).remove("end|" + id).apply();
++        if (id != null) prefs(c).edit().remove(id).remove("end|" + id).remove("t|" + id).apply();
 +    }
 +
 +    static void save(Context c, long pos, long dur) {
@@ -2309,9 +2322,10 @@ index 0000000..8bfe6a1
 +        lastSave = System.currentTimeMillis();
 +        SharedPreferences.Editor e = prefs(c).edit().remove("end|" + v);
 +        if (pos < 60_000 || dur - pos < 5_000) {
-+            e.remove(v);
++            e.remove(v).remove("t|" + v);
 +        } else {
 +            e.putLong(v, pos);
++            if (lastPlayed > 0) e.putLong("t|" + v, lastPlayed);
 +            if (dur - pos < Math.max(180_000, dur / 20)) e.putLong("end|" + v, lastSave);
 +            remember(c, v, dur);
 +        }
@@ -2340,7 +2354,15 @@ index 0000000..8bfe6a1
 +    }
 +
 +    static long position(Context c, String video) {
-+        return prefs(c).getLong("end|" + video, 0) > 0 ? 0 : prefs(c).getLong(video, 0);
++        if (prefs(c).getLong("end|" + video, 0) > 0) return 0;
++        long saved = prefs(c).getLong(video, 0);
++        return saved == 0 ? 0 : saved - rewind(c, video);
++    }
++
++    /** 5 s when it was last playing at least 15 minutes ago, otherwise 0. Saved places are always past the first minute. */
++    private static long rewind(Context c, String video) {
++        long t = prefs(c).getLong("t|" + video, 0);
++        return t > 0 && System.currentTimeMillis() - t >= LONG_PAUSE_MS ? REWIND_MS : 0;
 +    }
 +
 +    private static String fmt(long ms) {
