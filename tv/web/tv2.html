@@ -56,7 +56,8 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:
 .c.all{background:var(--s2);display:flex;flex-direction:column;justify-content:flex-end;padding:22px 24px}
 .c.mood div{position:absolute;left:20px;right:20px;bottom:16px}.c.mood img.b{opacity:.6}.c.mood b,.c.mood small{display:block}.c.mood small{color:#d5d7dc!important}
 .c.all b,.c.mood b{font-size:29px;font-weight:700;line-height:1.15}.c.all small,.c.mood small{color:var(--mu);font-size:21px;margin-top:6px;line-height:1.3}
-.c.f.all{background:var(--tx);color:#111}.c.f.all small{color:#555}
+.c.rnd{background:#b0151c}.c.rnd small{color:#ffd9d6!important}.c.rnd em{position:absolute;right:26px;top:-14px;font-style:normal;font-weight:800;font-size:190px;line-height:1.2;color:rgba(255,255,255,.2)}
+.c.f.all:not(.rnd){background:var(--tx);color:#111}.c.f.all:not(.rnd) small{color:#555}
 .cap{position:absolute;width:400px;height:32px;font-size:20px;color:var(--mu);padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cap b{color:#d5d7dc;font-weight:600}
 .cs{display:inline-block;border-radius:8px;padding:2px 11px;font-weight:700;color:#fff;background:#b0151c}.cs.m{background:#3f5f8f}.cs.lo{background:#555}
 .c .cs{position:absolute;right:14px;top:14px;font-size:20px;line-height:28px}.meta .cs{font-size:23px;line-height:32px;vertical-align:2px}
@@ -121,8 +122,8 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:
 <div id="nav"></div>
 <div id="det" hidden></div>
 <div id="toast" hidden></div>
-<script src="data.js?v=1798759738"></script>
-<script src="ids.js?v=1798759738"></script>
+<script src="data.js?v=1798760362"></script>
+<script src="ids.js?v=1798760362"></script>
 <script>
 (function(){
 'use strict';
@@ -237,7 +238,7 @@ const PAGES={
     const used=new Set(ten.map(r=>r.id));
     // newest window that still gives a decent row: from 2010, else 2005, else 2000
     const R=(t,f,filt,y0,src)=>{const A=(src||all).filter(r=>f(r)&&!used.has(r.id));let L=[],y;for(y of y0?[y0]:[2010,2005,2000]){L=mix(A.filter(r=>r.y>=y),14);if(L.length>=8)break}if(L.length<4)return null;L.forEach(r=>used.add(r.id));const F=mk(Object.assign({fit:'any'},filt));return row(t,L,F,run(F).length)};
-    const sh=shows().filter(x=>x.out.length).sort(bySeas);
+    const sh=showsC().filter(x=>x.out.length).sort(bySeas);
     return [{title:'Dnes večer pro tebe',items:ten},
       MF.moods.length?{title:'Na co máš náladu?',items:[{kind:'rnd',t:'Překvap mě',d:'jeden film vyberu za tebe'},...MF.moods.map(m=>({kind:'mood',k:m[0],t:MN[m[0]],d:m[2],filt:mk({mood:m[0]})}))]}:null,
       R('Nové a dobré',()=>1,{from:YEAR-3},YEAR-3),
@@ -248,7 +249,7 @@ const PAGES={
       R('Silné příběhy',r=>has(r,'Drama'),{g:{Drama:1}}),
       R('Do hodiny a tři čtvrtě',r=>r.len&&r.len<=105,{len:105}),
       R('Málo známé, ale stojí za to',()=>1,{known:'gem'},2005,gems)]},
-  serialy(){const sh=shows();const B=o=>mk(Object.assign({type:'serial',from:2005,g:{'Animovaný':-1}},o));
+  serialy(){const sh=showsC();const B=o=>mk(Object.assign({type:'serial',from:2005,g:{'Animovaný':-1}},o));
     const used=new Set();const f=(t,o,flt)=>{const F=B(o);const A=run(F);const it=A.filter(r=>near(r)&&P(r)>=45&&wide(r,'')&&playable(r)&&!used.has(r.id)).slice(0,14);it.forEach(r=>used.add(r.id));return row(t,it,F,A.length)};
     return [{title:'Nové řady, můžeš se hned dívat',items:sh.filter(x=>x.out.length).sort(bySeas)},
       f('Začni něco nového',{}),f('Z posledních let',{from:YEAR-4,fit:'any'}),
@@ -275,7 +276,7 @@ const cs=(o,l)=>o.r==null?'':`<span class="cs${o.r>=70?'':o.r>=30?' m':' lo'}">$
 const mp={};let mpU=new Set();function moodPic(o){if(!(o.k in mp)){const x=run(o.filt).filter(r=>wide(r,'')&&!mpU.has(r.id)).slice(0,12).sort((a,b)=>(b.n||0)-(a.n||0))[0];if(x)mpU.add(x.id);mp[o.k]=x||null}return mp[o.k]?wide(mp[o.k],'w500'):''}
 function card(o){const d=document.createElement('div');d.className='c';
   if(o.kind==='all'){d.className='c all';d.innerHTML=`<b>Zobrazit všechny</b><small>${o.n} titulů, můžeš dál filtrovat</small>`;return d}
-  if(o.kind==='rnd'){d.className='c all';d.innerHTML=`<b>${esc(o.t)}</b><small>${esc(o.d)}</small>`;return d}
+  if(o.kind==='rnd'){d.className='c all rnd';d.innerHTML=`<em>?</em><b>${esc(o.t)}</b><small>${esc(o.d)}</small>`;return d}
   if(o.kind==='mood'){const x=moodPic(o);d.className='c mood';d.innerHTML=`${x?`<img class="b" decoding="async" src="${esc(x)}" alt="">`:''}<i></i><div><b>${esc(o.t)}</b><small>${esc(o.d)}</small></div>`;return d}
   const a=art(o.id),w=wide(o,'w500'),lg=o.logo||a[2],src=w||csimg(o.p,'w360h510');
   const a0=o.ar||a[3]||2,ar=Math.abs(a0),lw=Math.min(230,78*ar);
@@ -286,12 +287,19 @@ function card(o){const d=document.createElement('div');d.className='c';
   return d}
 
 /* ---------- row pages ---------- */
+// ready-made pages and filter results; thrown away when something is marked as seen or refused, and on a new day
+let PC={},RC={},pcDay=0;const fresh=()=>{const d=day();if(d!==pcDay){pcDay=d;PC={};RC={}}};
+const rowsOf=k=>{fresh();return PC[k]||(PC[k]=PAGES[k]().filter(r=>r&&r.items.length))};
+const found=F=>{if(F.sort==='rand')return run(F);fresh();const k=JSON.stringify(F);if(!RC[k]){if(Object.keys(RC).length>12)RC={};RC[k]=run(F)}return RC[k]};
+let shC=null;const showsC=()=>shC||(shC=shows());
 const ROWH=330,STEP=424;
 function openPage(k){if(PAGES[S.page])mem[S.page]={ri:S.ri,col:S.col};S.page=k;S.ni=NAV.findIndex(n=>n[0]===k);const rowsP=!!PAGES[k];
   document.body.classList.toggle('flat',!rowsP);$('#hero').hidden=$('#rows').hidden=!rowsP;$('#find').hidden=k!=='filtr';$('#kb').hidden=k!=='hledat';$('#res').hidden=rowsP;$('#sheet').hidden=true;
-  if(rowsP){S.rows=PAGES[k]().filter(r=>r&&r.items.length);const m=mem[k];S.ri=m?Math.min(m.ri,S.rows.length-1):0;S.col=m?m.col:{};live.forEach(e=>e.remove());live.clear();layout();hero(1)}
+  if(rowsP){S.rows=rowsOf(k);const m=mem[k];S.ri=m?Math.min(m.ri,S.rows.length-1):0;S.col=m?m.col:{};live.forEach(e=>e.remove());live.clear();layout();hero(1)}
   else if(k==='filtr'){drawPan();results()}else{drawKb();search()}
   drawNav()}
+let nT=0;function navGo(){clearTimeout(nT);const k=NAV[S.ni][0];if(k!==S.page)openPage(k)}
+const markNav=()=>[...$('#nav').children].forEach((e,i)=>e.classList.toggle('f',S.zone==='nav'&&i===S.ni));
 function drawNav(){$('#nav').innerHTML=NAV.map((n,i)=>`<span class="${n[0]===S.page?'on':''}${S.zone==='nav'&&S.ni===i?' f':''}">${n[1]}</span>`).join('')}
 let lT=0;
 function layout(){$('#rc').style.transform=`translateY(${-S.ri*ROWH}px)`;const on=S.zone==='rows'&&!S.det&&!!S.rows[S.ri],g=$('#ring');g.hidden=!on;
@@ -327,7 +335,7 @@ function drawGrid(){const n=S.list.length,r=Math.floor(S.gi/GC),top=Math.max(0,M
   const a=Math.max(0,top-1)*GC,b=Math.min(n,(top+5)*GC);for(const[i,e]of gl)if(i<a||i>=b){e.forEach(x=>x.remove());gl.delete(i)}
   for(let i=a;i<b;i++){let e=gl.get(i);if(!e){const o=S.list[i],c=card(o),k=document.createElement('div');k.className='cap';k.innerHTML=`<b>${esc(o.t)}</b>  ${o.y||''}`;const x=(i%GC)*GW,y=Math.floor(i/GC)*GH;c.style.cssText=`left:${x}px;top:${y}px`;k.style.cssText=`left:${x}px;top:${y+229}px`;$('#gc').append(c,k);e=[c,k];gl.set(i,e)}e[0].classList.toggle('f',on&&i===S.gi)}}
 function setList(L,head,sub,none){S.list=L;S.gi=0;gl.forEach(e=>e.forEach(x=>x.remove()));gl.clear();$('#gh').innerHTML=esc(head)+(sub?`<small>${esc(sub)}</small>`:'');$('#none').hidden=!!L.length||!none;$('#none').textContent=none||'';drawGrid()}
-function results(){const L=run(S.F);store.set('tv3F',S.F);setList(L,fTitle(S.F),plural(L.length,S.F.type==='serial'?'seriál':'film',S.F.type==='serial'?'seriály':'filmy',S.F.type==='serial'?'seriálů':'filmů'),'Tomuhle nic neodpovídá. Zkus ubrat některou podmínku, nebo nahoře v seznamu povolit „Ukaž všechno“.')}
+function results(){const L=found(S.F);store.set('tv3F',S.F);setList(L,fTitle(S.F),plural(L.length,S.F.type==='serial'?'seriál':'film',S.F.type==='serial'?'seriály':'filmy',S.F.type==='serial'?'seriálů':'filmů'),'Tomuhle nic neodpovídá. Zkus ubrat některou podmínku, nebo nahoře v seznamu povolit „Ukaž všechno“.')}
 function drawPan(){$('#pan').innerHTML=PK.map((k,i)=>{const f=S.zone==='pan'&&S.pi===i?' f':'',act=S.zone==='sheet'&&S.pi===i?' act':'';if(k==='clear')return `<div class="p one${f}"><b>Začít znovu</b></div>`;return `<div class="p${optSet(k)?' set':''}${f}${act}"><small>${OPT[k].l}</small><b>${esc(optVal(k))}</b></div>`}).join('')}
 
 /* ---------- choice sheet ---------- */
@@ -345,7 +353,7 @@ function chipsFor(k){const F=S.F;
   return OPT[k].o.map(o=>({l:o[1],y:F[k]===o[0],go(){F[k]=o[0]}}))}
 function drawSheet(){const k=PK[S.pi],o=OPT[k];CH=chipsFor(k);const real=CH.filter(c=>!c.brk);S.ci=Math.min(S.ci,real.length-1);$('#sheet').hidden=false;$('#sheet h3').textContent=o.l;$('#sheet p').textContent=o.h||'Potvrď OK.';
   let i=0;$('#chips').innerHTML=CH.map(c=>{if(c.brk)return '<div class="brk"></div>';const f=i++===S.ci?' f':'';return c.dial?`<div class="dial${f}"><span>${c.l}</span><u>◀</u><b>${c.v}</b><u>▶</u></div>`:`<span class="chip${c.y?' y':''}${c.x?' x':''}${f}">${esc(c.l)}${c.n!==undefined&&c.n!==''?`<small>${c.n}</small>`:''}</span>`}).join('');
-  $('#cnt').innerHTML=plural(run(S.F).length,'titul odpovídá','tituly odpovídají','titulů odpovídá')+'<small>Zpět: ukázat výsledky</small>'}
+  $('#cnt').innerHTML=plural(found(S.F).length,'titul odpovídá','tituly odpovídají','titulů odpovídá')+'<small>Zpět: ukázat výsledky</small>'}
 function dial(k,d){const F=S.F,lo=1930;let v=F[k];if(!v)v=k==='from'?(d>0?1979:YEAR+1):(d<0?YEAR+1:0);if(!v)return;v+=d;
   if(k==='from'){if(v<lo)v=0;if(v>YEAR)v=YEAR;F.from=v;if(F.to&&F.from>F.to)F.to=F.from}else{if(v>YEAR)v=0;else if(v<lo)v=lo;F.to=v;if(F.to&&F.from>F.to)F.from=F.to}drawSheet();drawPan()}
 function sheetMove(dir){const els=[...$('#chips').children].filter(e=>!e.classList.contains('brk')),me=els[S.ci],c=CH.filter(x=>!x.brk)[S.ci];if(c&&c.dial&&(dir==='left'||dir==='right')){dial(c.dial,dir==='right'?1:-1);return}
@@ -361,8 +369,9 @@ $('#ks').innerHTML=KEYS.map(k=>`<div class="k${k.w>1?' w':''}">${k.l}</div>`).jo
 const keyAt=(r,c)=>KEYS.find(k=>k.r===r&&k.c<=c&&c<k.c+k.w);
 function drawKb(){const q=$('#q');q.textContent=S.q||'Film, herec, režisér';q.classList.toggle('e',!S.q);const kk=keyAt(S.kr,S.kc);KEYS.forEach((k,i)=>$('#ks').children[i].classList.toggle('f',S.zone==='kb'&&k===kk))}
 let SI=null;
-function search(){if(!SI)SI=[...RID.values()].filter(r=>r.spec!=='season').map(r=>[r,nrm(r.t),nrm(r.ot),nrm((r.d||[]).concat(r.a||[]).join(' '))]);
-  const q=nrm(S.q).trim();if(q.length<2){setList([],'','','Napiš aspoň dvě písmena: název, herce nebo režiséra. Háčky a čárky nejsou potřeba.');return}const o=[];for(const[r,t,ot,p]of SI){let s=0;if(t.startsWith(q)||ot.startsWith(q))s=4;else if((' '+t).includes(' '+q)||(' '+ot).includes(' '+q))s=3;else if(q.length>2&&(' '+p).includes(' '+q))s=2;if(s)o.push([s,r])}
+function index(){return SI||(SI=[...RID.values()].filter(r=>r.spec!=='season').map(r=>[r,nrm(r.t),nrm(r.ot),nrm((r.d||[]).concat(r.a||[]).join(' '))]))}
+function search(){
+  const q=nrm(S.q).trim();if(q.length<2){setList([],'','','Napiš aspoň dvě písmena: název, herce nebo režiséra. Háčky a čárky nejsou potřeba.');return}const o=[];for(const[r,t,ot,p]of index()){let s=0;if(t.startsWith(q)||ot.startsWith(q))s=4;else if((' '+t).includes(' '+q)||(' '+ot).includes(' '+q))s=3;else if(q.length>2&&(' '+p).includes(' '+q))s=2;if(s)o.push([s,r])}
   o.sort((a,b)=>b[0]-a[0]||(b[1].n||0)-(a[1].n||0));setList(o.slice(0,60).map(x=>x[1]),'Výsledky',o.length>60?'prvních 60':'','Nic jsem nenašel. Zkus kratší slovo.')}
 let qT=0;function press(k){if(k==='<')S.q=S.q.slice(0,-1);else if(k==='clr')S.q='';else S.q+=k;drawKb();clearTimeout(qT);qT=setTimeout(search,250)}
 
@@ -381,7 +390,7 @@ function drawDet(full){const D=S.det,d=$('#det'),o=D.o;d.hidden=false;
   d.querySelector('.btns').innerHTML=btns(o).map((b,i)=>`<span class="btn${D.z==='b'&&D.bi===i?' f':''}">${b[1]}</span>`).join('');
   if(D.sim.length)strip(d.querySelector('#ds'),D.sim,D.si,D.z==='s')}
 function closeDet(){const u=S.det.up;S.det=u||null;if(u){drawDet(1);return}$('#det').hidden=true;$('#det').innerHTML='';
-  if(S.dirty){S.dirty=0;if(PAGES[S.page]){const id=(cur()||{}).id;S.rows.forEach(R=>R.items=R.items.filter(r=>r.kind||r.s!=null||r.show||S.page==='moje'||free(r)&&!off(r)||r.spec));S.rows=S.rows.filter(R=>R.items.length);S.ri=Math.min(S.ri,S.rows.length-1);live.forEach(e=>e.remove());live.clear()}else if(S.page==='filtr'){const g=S.gi;results();S.gi=Math.min(g,Math.max(0,S.list.length-1));if(!S.list.length)S.zone='pan';drawPan()}}
+  if(S.dirty){S.dirty=0;PC={};RC={};if(PAGES[S.page]){const id=(cur()||{}).id;S.rows.forEach(R=>R.items=R.items.filter(r=>r.kind||r.s!=null||r.show||S.page==='moje'||free(r)&&!off(r)||r.spec));S.rows=S.rows.filter(R=>R.items.length);PC[S.page]=S.rows;S.ri=Math.min(S.ri,S.rows.length-1);live.forEach(e=>e.remove());live.clear()}else if(S.page==='filtr'){const g=S.gi;results();S.gi=Math.min(g,Math.max(0,S.list.length-1));if(!S.list.length)S.zone='pan';drawPan()}}
   if(PAGES[S.page]){layout();hero(1)}else drawGrid()}
 function act(k,o){
   if(k==='play'){const v=(window.TV_IDS||{})[o.id]||(o.imdb?(o.type==='serial'?'s:':'m:')+o.imdb:'');const[t,i]=v.split(':');const lp=store.get('tvPlayed',{});lp[o.id]=Date.now();store.set('tvPlayed',lp);const kind=t==='s'||o.show?'series':'movie';if(window.TV&&TV.play)TV.play(kind,i);else toast('Pustilo by se: '+o.t+' ('+kind+' '+i+')')}
@@ -402,7 +411,7 @@ function pick(o){if(!o)return;if(o.kind==='rnd'){surprise();return}if(o.kind){S.
 function move(d){
   if(S.det){const D=S.det;if(D.z==='b'){const n=btns(D.o).length;if(d==='left'&&D.bi>0)D.bi--;else if(d==='right'&&D.bi<n-1)D.bi++;else if(d==='down'&&D.sim.length)D.z='s';else return}
     else{if(d==='left'&&D.si>0)D.si--;else if(d==='right'&&D.si<D.sim.length-1)D.si++;else if(d==='up')D.z='b';else return}drawDet();return}
-  if(S.zone==='nav'){if(d==='left'&&S.ni>0||d==='right'&&S.ni<NAV.length-1){S.ni+=d==='left'?-1:1;S.back=null;openPage(NAV[S.ni][0]);}else if(d==='down')setZone(firstZone());return}
+  if(S.zone==='nav'){if(d==='left'&&S.ni>0||d==='right'&&S.ni<NAV.length-1){S.ni+=d==='left'?-1:1;S.back=null;markNav();clearTimeout(nT);nT=setTimeout(navGo,300)}else if(d==='down'){navGo();setZone(firstZone())}return}
   if(S.zone==='rows'){const R=S.rows[S.ri],f=Math.min(S.col[S.ri]||0,R.items.length-1);
     if(d==='left'){if(f>0)S.col[S.ri]=f-1;else return}else if(d==='right'){if(f<R.items.length-1)S.col[S.ri]=f+1;else return}
     else if(d==='down'){if(S.ri<S.rows.length-1)S.ri++;else return}else if(S.ri>0)S.ri--;else{setZone('nav');return}layout();hero();return}
@@ -412,12 +421,13 @@ function move(d){
   if(S.zone==='grid'){const n=S.list.length,c=S.gi%GC;if(d==='left'){if(c>0)S.gi--;else{setZone(firstZone());return}}else if(d==='right'){if(c<GC-1&&S.gi<n-1)S.gi++}else if(d==='down'){if(Math.floor(S.gi/GC)<Math.floor((n-1)/GC))S.gi=Math.min(n-1,S.gi+GC)}else if(S.gi>=GC)S.gi-=GC;else{setZone('nav');return}drawGrid()}}
 function ok(){
   if(S.det){const D=S.det;if(D.z==='b')act(btns(D.o)[D.bi][0],D.o);else openDet(D.sim[D.si]);return}
-  if(S.zone==='nav'){setZone(firstZone());return}
+  if(S.zone==='nav'){navGo();setZone(firstZone());return}
   if(S.zone==='rows'){pick(cur());return}if(S.zone==='grid'){pick(S.list[S.gi]);return}
   if(S.zone==='pan'){const k=PK[S.pi];if(k==='clear'){S.F=mk();drawPan();results();toast('Filtr je čistý');return}S.zone='sheet';S.ci=0;const C=chipsFor(k).filter(c=>!c.brk);if(!OPT[k].tri&&k!=='more')S.ci=Math.max(0,C.findIndex(c=>c.y));drawPan();drawSheet();return}
   if(S.zone==='sheet'){const k=PK[S.pi],c=CH.filter(x=>!x.brk)[S.ci];if(c.dial){closeSheet();return}c.go();drawPan();if(OPT[k].tri||k==='more'||k==='y')drawSheet();else closeSheet();return}
   if(S.zone==='kb')press(keyAt(S.kr,S.kc).k)}
 window.tvBack=function(){
+  if(S.zone==='nav')navGo();
   if(S.det&&S.det.ask){S.det.ask=0;S.det.bi=0;drawDet();return true}
   if(S.det){closeDet();return true}if(S.zone==='sheet'){closeSheet();return true}
   if(S.zone==='grid'&&S.page==='filtr'&&S.back){const b=S.back;S.back=null;S.zone='rows';openPage(b);return true}
@@ -429,22 +439,25 @@ window.tvHold=function(){const o=S.det?S.det.o:S.zone==='rows'?cur():S.zone==='g
 window.tvRestore=()=>true;
 // the system may close the app while a film plays: come back to the same place within 6 hours
 document.addEventListener('visibilitychange',()=>{if(document.hidden)store.set('tv3Place',{t:Date.now(),page:S.page,ri:S.ri,col:S.col,F:S.F,gi:S.gi,zone:S.zone,q:S.q,det:S.det?S.det.o.id:0})});
+let lastKey=Date.now();
+const JOBS=[()=>rowsOf('dnes'),()=>rowsOf('serialy'),()=>found(S.F),()=>rowsOf('moje'),()=>index()];
+function ahead(){if(!JOBS.length)return;if(Date.now()-lastKey>1200&&!document.hidden)JOBS.shift()();setTimeout(ahead,250)}
 function restore(){const p=store.get('tv3Place',null);if(!p||Date.now()-p.t>216e5||!NAV.some(n=>n[0]===p.page)){openPage('dnes');return}
   S.page='';if(PAGES[p.page])mem[p.page]={ri:p.ri||0,col:p.col||{}};S.F=mk(p.F);S.q=p.q||'';S.zone=PAGES[p.page]?'rows':p.page==='filtr'?'pan':'kb';openPage(p.page);
   if(!PAGES[p.page]&&p.zone==='grid'&&p.gi<S.list.length){S.gi=p.gi;setZone('grid')}
   if(p.det){const o=(PAGES[p.page]?cur():null);const x=o&&o.id===p.det?o:RID.get(p.det);if(x)openDet(x)}}
-document.addEventListener('keydown',e=>{const k=e.key,d={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[k];
+document.addEventListener('keydown',e=>{lastKey=Date.now();const k=e.key,d={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[k];
   if(d){e.preventDefault();e.stopImmediatePropagation();move(d);return}
   if(k==='Enter'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)ok();return}
   if(k==='Escape'||k==='GoBack'||k==='BrowserBack'||k==='Backspace'&&S.page!=='hledat'){e.preventDefault();e.stopImmediatePropagation();if(!tvBack())toast('Tady by se aplikace zavřela');return}
   if(S.page==='hledat'&&!S.det){if(k==='Backspace'){e.preventDefault();press('<')}else if(k.length===1&&/[\p{L}\p{N} ]/u.test(k)){e.preventDefault();press(k.toLowerCase())}}},true);
 
 /* ---------- start: pictures and logos first (they also say what is for kids), then the page ---------- */
-const RAW='https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/',V='1798759738';
+const RAW='https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/',V='1798760362';
 // fetch instead of <script src>: raw.githubusercontent.com serves text/plain with nosniff
 async function get(n){for(const u of [n,RAW+n]){try{const r=await fetch(u+'?v='+V);if(!r.ok)continue;const t=await r.text();if(t.startsWith('window.TV_'))return t}catch(e){}}return ''}
 (async()=>{const t=await get('art.js');try{ART=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';')));TH=ART._th||[];SHOWS=ART._shows||{}}catch(e){}
-  restore();
+  restore();setTimeout(ahead,1500);
   setTimeout(async()=>{const p=await get('plots.js');try{window.TV_PLOTS=JSON.parse(p.slice(p.indexOf('=')+1,p.lastIndexOf(';for(')));if(!S.det)hero(1)}catch(e){}},300)})();
 })();
 </script>
