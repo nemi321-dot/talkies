@@ -12,8 +12,11 @@
 html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:500 24px/1.45 Figtree,Roboto,system-ui,sans-serif}
 [hidden]{display:none!important}
 /* background picture */
-#bg{position:fixed;inset:0 0 auto auto;width:1440px;height:810px;object-fit:cover;object-position:center 20%;opacity:0;transition:opacity .28s}
-#bg.on{opacity:1}
+#bg{position:fixed;inset:0 0 auto auto;width:1440px;height:810px;will-change:transform}
+#bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 20%;opacity:0;transition:opacity .3s;will-change:opacity}
+#bg img.on{opacity:1}
+/* the parts below stay on their own layers, so a change in one does not repaint the others */
+#sh,#hero,#nav,#rc,.tr,#gc,#ring{will-change:transform}
 #sh{position:fixed;inset:0;background:linear-gradient(90deg,var(--bg) 25%,rgba(10,11,14,.72) 46%,rgba(10,11,14,.12) 75%,rgba(10,11,14,.3)),linear-gradient(0deg,var(--bg) 25%,rgba(10,11,14,.55) 45%,rgba(10,11,14,0) 68%)}
 .flat #bg,.flat #sh{display:none}
 /* top navigation */
@@ -25,17 +28,20 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:
 #hero{position:fixed;left:var(--L);top:142px;width:820px;height:420px;display:flex;flex-direction:column;justify-content:flex-end}
 #hero h1,#det h1{font-weight:800;font-size:64px;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
 #hero h1.long,#det h1.long{font-size:48px}
+#hero .meta{white-space:nowrap}
 #hero img.lg,#det img.lg{max-width:560px;max-height:170px;object-fit:contain;object-position:left bottom;align-self:flex-start}
 .inv{filter:brightness(0) invert(1)}.cz{margin-top:16px;font-size:30px;font-weight:700;line-height:1.2}.cz+.meta{margin-top:6px}
-.meta{margin-top:20px;font-size:25px;color:var(--mu);font-weight:500}.meta b{color:var(--ok);font-weight:700}
+.meta{margin-top:20px;font-size:25px;color:var(--mu);font-weight:500}.meta b{color:var(--ok);font-weight:700}.meta b.l2{color:#e9cf7a}.meta b.l1{color:var(--mu)}
+.mt{display:inline-flex;gap:4px;align-items:flex-end;margin-right:12px;vertical-align:-1px}.mt u{width:7px;border-radius:2px;background:rgba(255,255,255,.22)}.mt u:nth-child(1){height:9px}.mt u:nth-child(2){height:14px}.mt u:nth-child(3){height:19px}.mt u:nth-child(4){height:24px}
+.mt.l4 u,.mt.l3 u:nth-child(-n+3){background:var(--ok)}.mt.l2 u:nth-child(-n+2){background:#e9cf7a}.mt.l1 u:first-child{background:var(--mu)}
 .pl{margin-top:14px;color:#d5d7dc;font-size:25px;line-height:1.42;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 /* rows */
 #rows{position:fixed;left:0;right:0;top:592px;bottom:0;overflow:hidden}
-#rc{position:absolute;left:0;top:0;width:100%;transition:transform .24s cubic-bezier(.2,.7,.3,1)}
+#rc{position:absolute;left:0;top:0;width:100%;transition:transform .2s cubic-bezier(.2,.7,.3,1)}
 .row{position:absolute;left:0;width:100%;height:330px}
 .row h2{margin-left:var(--L);font-size:29px;font-weight:700;height:58px;line-height:44px;letter-spacing:-.005em;color:#c9ccd3}
 .row.cur h2{color:var(--tx)}
-.tr{position:absolute;left:var(--L);top:58px;transition:transform .22s cubic-bezier(.2,.7,.3,1)}
+.tr{position:absolute;left:var(--L);top:58px;transition:transform .2s cubic-bezier(.2,.7,.3,1)}
 /* card */
 .c{position:absolute;width:400px;height:225px;border-radius:18px;background:var(--s1);overflow:hidden;contain:strict}
 .c img.b{width:100%;height:100%;object-fit:cover;display:block}
@@ -45,6 +51,8 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:
 .c .tagl{position:absolute;left:14px;top:14px;background:var(--tx);color:#111;border-radius:8px;padding:3px 12px;font-size:19px;font-weight:700}
 .c .tagl.soon{background:rgba(0,0,0,.7);color:var(--tx)}
 .c.f::after{content:"";position:absolute;inset:0;border:5px solid #fff;border-radius:18px}
+#ring{position:absolute;left:var(--L);top:58px;width:400px;height:225px;border:5px solid #fff;border-radius:18px;z-index:2;transition:transform .2s cubic-bezier(.2,.7,.3,1)}
+#rows .c.f::after{display:none}
 .c.all{background:var(--s2);display:flex;flex-direction:column;justify-content:flex-end;padding:22px 24px}
 .c.mood div{position:absolute;left:20px;right:20px;bottom:16px}.c.mood img.b{opacity:.6}.c.mood b,.c.mood small{display:block}.c.mood small{color:#d5d7dc!important}
 .c.all b,.c.mood b{font-size:29px;font-weight:700;line-height:1.15}.c.all small,.c.mood small{color:var(--mu);font-size:21px;margin-top:6px;line-height:1.3}
@@ -103,9 +111,9 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:
 </style>
 </head>
 <body>
-<img id="bg" alt=""><div id="sh"></div>
+<div id="bg"></div><div id="sh"></div>
 <div id="hero"></div>
-<div id="rows"><div id="rc"></div></div>
+<div id="rows"><div id="rc"></div><div id="ring" hidden></div></div>
 <div id="find" hidden><div id="pan"></div></div>
 <div id="kb" hidden><div id="q"></div><div id="ks"></div></div>
 <div id="res" hidden><div id="gh"></div><div id="grid"><div id="gc"></div></div><div id="none" hidden></div></div>
@@ -113,8 +121,8 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:
 <div id="nav"></div>
 <div id="det" hidden></div>
 <div id="toast" hidden></div>
-<script src="data.js?v=1798747790"></script>
-<script src="ids.js?v=1798747790"></script>
+<script src="data.js?v=1798759738"></script>
+<script src="ids.js?v=1798759738"></script>
 <script>
 (function(){
 'use strict';
@@ -136,14 +144,17 @@ const fam=r=>art(r.id)[4]===2||has(r,'Rodinný');
 const kid=r=>art(r.id)[4]===1||has(r,'Pohádka')||has(r,'Animovaný')&&has(r,'Rodinný');
 const P=r=>Math.max(0,Math.min(99,Math.round((r.pct||0)*(fb[r.id]===1?1.15:1))));
 const free=r=>r.mine==null&&r.s==null&&!r.spec&&!seen.has(r.id)&&fb[r.id]!==-1&&!r.sw;
+// earlier parts of the series I have not seen yet; such a film is offered only in search and under "Podobné" of the part before it
+const first=r=>{const p=art(r.id)[7]||[];let l=-1;p.forEach((x,i)=>{if(seen.has(x[1]))l=i});return p.slice(l+1)};
 const playable=r=>!!(window.TV_IDS||{})[r.id]||!!r.imdb;
 // order: mostly the chance of 4-5 stars, partly "my kind of film" so that the top is what I would really pick
 const score=r=>P(r)*.9+Math.min(100,r.typ==null?50:r.typ)*.1;
 const byS=(a,b)=>score(b)-score(a)||(b.n||0)-(a.n||0);
-const own=r=>r.typ==null||r.typ>=50||!!r.want;
 const near=r=>r.typ==null||r.typ>=35||!!r.want;
 // words instead of numbers; the number itself is only on the detail page
-const word=p=>p>=80?'Skoro jistota':p>=65?'Velká šance':p>=50?'Dobrá šance':p>=40?'Mohlo by sednout':'Spíš risk';
+const lvl=p=>p>=65?4:p>=50?3:p>=40?2:1;
+const WORD=['','Spíš tě bavit nebude','Půl na půl','Spíš tě bude bavit','Nejspíš tě bude bavit'];
+const chance=p=>{const l=lvl(p);return `<span class="mt l${l}"><u></u><u></u><u></u><u></u></span><b class="l${l}">${WORD[l]}</b>`};
 const nrm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const shuffle=(a,rnd=Math.random)=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const seedRnd=s=>()=>{s=(s*1664525+1013904223)%4294967296;return s/4294967296};
@@ -152,6 +163,8 @@ const plural=(n,a,b,c)=>n+' '+(n===1?a:n>1&&n<5?b:c);
 const csimg=(p,s)=>{p=String(p||'');if(!p||p.startsWith('data:'))return '';if(p.startsWith('//'))p='https:'+p;return p.replace(/\/w\d+h\d+\//,'/'+s+'/')};
 const T='https://image.tmdb.org/t/p/';
 const wide=(r,s)=>{const b=r.bd||art(r.id)[0];return b?T+s+b:''};
+// the big picture is a different photo than the card (tools/tv_photo.py); without one it is the same
+const photo=(r,s)=>{const b=r.ph||art(r.id)[6]||r.bd||art(r.id)[0];return b?T+s+b:''};
 const plotOf=r=>r.plot||(window.TV_PLOTS||{})[r.id]||((window.TV_EXTRA||{})[r.id]||{}).plot||'';
 function toast(t){const d=$('#toast');d.textContent=t;d.hidden=false;clearTimeout(d._t);d._t=setTimeout(()=>d.hidden=true,2600)}
 // at most 2 films per director and 1 per series, so a row never looks like one long franchise
@@ -176,9 +189,9 @@ function match(F,r,skip){
   if(skip!=='len'&&F.len&&!(r.len&&(F.len>0?r.len<=F.len:r.len>=-F.len)))return false;
   if(skip!=='known'&&F.known&&(F.known==='hit'?(r.n||0)<15000:(r.n||0)>=6000))return false;
   if(skip!=='kids'&&F.kids==='no'&&kid(r))return false;if(skip!=='kids'&&F.kids==='only'&&!kid(r)&&!fam(r))return false;
-  if(F.seen==='no'&&skip!=='fit'&&!F.mood){const p=P(r);if(F.fit==='great'&&(p<65||!own(r))||F.fit==='good'&&p<40)return false}
+  if(F.seen==='no'&&skip!=='fit'&&!F.mood){const p=P(r);if(F.fit==='great'&&p<65||F.fit==='good'&&p<40)return false}
   return true}
-function pool(F){return F.seen==='yes'?REW.filter(r=>r.s>=4):RECS.filter(r=>free(r)&&!(tonight.d===today()&&tonight.ids.includes(r.id))&&(r.n||0)>=(F.fit==='any'||F.known==='gem'||r.y>=YEAR-1||r.type==='serial'?300:1000)&&!(r.y>YEAR))}
+function pool(F){return F.seen==='yes'?REW.filter(r=>r.s>=4):RECS.filter(r=>free(r)&&!first(r).length&&!(tonight.d===today()&&tonight.ids.includes(r.id))&&(r.n||0)>=(F.fit==='any'||F.known==='gem'||r.y>=YEAR-1||r.type==='serial'?300:1000)&&!(r.y>YEAR))}
 function run(F){let L=pool(F).filter(r=>match(F,r));
   if(F.sort==='new')L.sort((a,b)=>(b.y||0)-(a.y||0)||byS(a,b));else if(F.sort==='rand')L=shuffle(L);
   else if(F.seen==='yes')L.sort((a,b)=>b.s-a.s||(b.y||0)-(a.y||0));
@@ -196,7 +209,7 @@ const OPT={
   c:{l:'Odkud',tri:1,h:'OK jednou: chci. Podruhé: nechci. Potřetí: je mi to jedno.'},
   len:{l:'Délka',o:LEN},
   known:{l:'Známost',o:[['','Je mi to jedno'],['hit','Známé filmy'],['gem','Málo známé objevy']]},
-  fit:{l:'Jak moc mi má sednout',o:[['great','Jen skoro jisté tipy'],['good','Dobré tipy'],['any','Ukaž všechno']]},
+  fit:{l:'Bude mě to bavit?',h:'Odhad podle tvých hodnocení na ČSFD. Čtyři čárky u filmu: nejspíš ano. Jedna čárka: spíš ne.',o:[['great','Jen „nejspíš ano“'],['good','Aspoň půl na půl'],['any','Ukaž všechno']]},
   more:{l:'Pro děti a viděné'},
   sort:{l:'Seřadit',o:[['best','Nejlepší pro mě'],['new','Od nejnovějších'],['rand','Překvap mě']]}};
 const PK=['type','y','g','mood','th','c','len','known','fit','more','sort','clear'];
@@ -211,28 +224,30 @@ const row=(title,items,filt,n)=>items.length>=4||!filt?{title,items:filt?[...ite
 function byFilt(title,o,n=14){const F=mk(o),L=run(F);return row(title,mix(L,n),F,L.length)}
 function shows(){const m=new Map();RECS.filter(r=>r.spec==='season').forEach(r=>{const id=+r.u.split('/')[2].split('-')[0];const n=+(r.t.match(/Série (\d+)/)||[])[1];if(!m.has(id))m.set(id,{id,seas:[],p:r.p,mine:r.mine,g:r.g,c:r.c});m.get(id).seas.push([n,r.y,!!r.future])});
   return [...m.values()].map(x=>{const s=SHOWS[x.id]||{};x.seas.sort((a,b)=>a[0]-b[0]);const r0=RID.get(x.id)||{};const out=x.seas.filter(q=>!q[2]),fut=x.seas.filter(q=>q[2]);
-    return Object.assign({},r0,{id:x.id,t:s.t||r0.t,y:+s.y||r0.y,g:r0.g&&r0.g.length?r0.g:x.g&&x.g.length?x.g:s.g||[],type:'serial',show:1,p:x.p,r:s.r!=null?s.r:r0.r,mine:x.mine,pct:null,imdb:s.imdb,bd:s.bd,logo:s.logo,ar:s.ar,name:s.name,plot:s.plot||r0.plot,out,fut})}).filter(x=>x.t)}
+    return Object.assign({},r0,{id:x.id,t:s.t||r0.t,y:+s.y||r0.y,g:r0.g&&r0.g.length?r0.g:x.g&&x.g.length?x.g:s.g||[],type:'serial',show:1,p:x.p,r:s.r!=null?s.r:r0.r,mine:x.mine,pct:null,imdb:s.imdb,bd:s.bd,logo:s.logo,ar:s.ar,ph:s.ph,name:s.name,plot:s.plot||r0.plot,out,fut})}).filter(x=>x.t)}
 const seasL=a=>a.length===1?a[0][0]+'. řada':a[0][0]+'. až '+a[a.length-1][0]+'. řada';
 const bySeas=(a,b)=>b.out[b.out.length-1][1]-a.out[a.out.length-1][1]||has(a,'Animovaný')-has(b,'Animovaný')||(b.mine||0)-(a.mine||0);
 const day=()=>{const d=new Date();if(d.getHours()<5)d.setDate(d.getDate()-1);return d.getFullYear()*400+d.getMonth()*32+d.getDate()};
 const PAGES={
   dnes(){// what goes on the front page: modern, with a picture, playable, no cartoons, at least an average chance, and not far from what I usually pick
-    const all=RECS.filter(r=>free(r)&&r.type==='film'&&r.y>=2000&&r.y<=YEAR&&(r.n||0)>=(r.y>=YEAR-1?300:2500)&&P(r)>=45&&near(r)&&playable(r)&&wide(r,'')&&!doc(r)&&!kid(r)&&!fam(r)&&!off(r)&&!has(r,'Animovaný','Krátkometrážní')&&!/\bconcert|anniversary\b/i.test(r.t)).sort(byS);
+    const all=RECS.filter(r=>free(r)&&!first(r).length&&r.type==='film'&&r.y>=2000&&r.y<=YEAR&&(r.n||0)>=(r.y>=YEAR-1?300:2500)&&P(r)>=45&&near(r)&&playable(r)&&wide(r,'')&&!doc(r)&&!kid(r)&&!fam(r)&&!off(r)&&!has(r,'Animovaný','Krátkometrážní')&&!/\bconcert|anniversary\b/i.test(r.t)).sort(byS);
+    const gems=RECS.filter(r=>free(r)&&!first(r).length&&r.type==='film'&&r.y>=2005&&r.y<YEAR&&(r.n||0)>=1000&&(r.n||0)<6000&&P(r)>=50&&near(r)&&playable(r)&&wide(r,'')&&!doc(r)&&!kid(r)&&!fam(r)&&!off(r)&&!has(r,'Animovaný','Krátkometrážní','Hudební')&&!/\bconcert|anniversary\b/i.test(r.t)).sort(byS);
     // ten films a day out of the best seventy, so it is not the same list every evening
     const ten=mix(shuffle(mix(all.filter(r=>r.y>=2010&&P(r)>=50),70),seedRnd(day())),10);
     const used=new Set(ten.map(r=>r.id));
     // newest window that still gives a decent row: from 2010, else 2005, else 2000
-    const R=(t,f,filt,y0)=>{const A=all.filter(r=>f(r)&&!used.has(r.id));let L=[],y;for(y of y0?[y0]:[2010,2005,2000]){L=mix(A.filter(r=>r.y>=y),14);if(L.length>=8)break}if(L.length<4)return null;L.forEach(r=>used.add(r.id));const F=mk(Object.assign({fit:'any'},filt));return row(t,L,F,run(F).length)};
+    const R=(t,f,filt,y0,src)=>{const A=(src||all).filter(r=>f(r)&&!used.has(r.id));let L=[],y;for(y of y0?[y0]:[2010,2005,2000]){L=mix(A.filter(r=>r.y>=y),14);if(L.length>=8)break}if(L.length<4)return null;L.forEach(r=>used.add(r.id));const F=mk(Object.assign({fit:'any'},filt));return row(t,L,F,run(F).length)};
     const sh=shows().filter(x=>x.out.length).sort(bySeas);
     return [{title:'Dnes večer pro tebe',items:ten},
-      MF.moods.length?{title:'Na co máš náladu?',items:MF.moods.map(m=>({kind:'mood',k:m[0],t:MN[m[0]],d:m[2],filt:mk({mood:m[0]})}))}:null,
+      MF.moods.length?{title:'Na co máš náladu?',items:[{kind:'rnd',t:'Překvap mě',d:'jeden film vyberu za tebe'},...MF.moods.map(m=>({kind:'mood',k:m[0],t:MN[m[0]],d:m[2],filt:mk({mood:m[0]})}))]}:null,
       R('Nové a dobré',()=>1,{from:YEAR-3},YEAR-3),
       sh.length?{title:'Tvoje seriály mají nové řady',items:sh}:null,
       R('Krimi a thrillery',r=>has(r,'Krimi','Thriller'),{g:{Thriller:1}}),
       R('Zasměj se',r=>has(r,'Komedie'),{g:{Komedie:1}}),
       R('Akce a sci-fi',r=>has(r,'Akční','Sci-Fi'),{g:{'Akční':1}}),
       R('Silné příběhy',r=>has(r,'Drama'),{g:{Drama:1}}),
-      R('Do hodiny a tři čtvrtě',r=>r.len&&r.len<=105,{len:105})]},
+      R('Do hodiny a tři čtvrtě',r=>r.len&&r.len<=105,{len:105}),
+      R('Málo známé, ale stojí za to',()=>1,{known:'gem'},2005,gems)]},
   serialy(){const sh=shows();const B=o=>mk(Object.assign({type:'serial',from:2005,g:{'Animovaný':-1}},o));
     const used=new Set();const f=(t,o,flt)=>{const F=B(o);const A=run(F);const it=A.filter(r=>near(r)&&P(r)>=45&&wide(r,'')&&playable(r)&&!used.has(r.id)).slice(0,14);it.forEach(r=>used.add(r.id));return row(t,it,F,A.length)};
     return [{title:'Nové řady, můžeš se hned dívat',items:sh.filter(x=>x.out.length).sort(bySeas)},
@@ -242,13 +257,13 @@ const PAGES={
       {title:'Na tohle si ještě počkáš',items:sh.filter(x=>x.fut.length&&!x.out.length)}]},
   moje(){const R=REW.filter(r=>r.s>=4&&!has(r,'Pohádka'));const rnd=seedRnd(day()+7);const pick=(t,f,o)=>row(t,shuffle(R.filter(f),rnd).slice(0,14),mk(Object.assign({seen:'yes'},o)),R.filter(f).length);
     let lp=store.get('tvPlayed',{});const rate=RECS.filter(r=>r.mine==null&&!r.spec&&!seen.has(r.id)&&(r.sw||lp[r.id])).sort((a,b)=>(lp[b.id]||0)-(lp[a.id]||0)).slice(0,20);
-    const col=(EX.cols||[]).map(c=>{const it=c.todo.map(o=>RID.get(o.id)).filter(r=>r&&free(r)&&!doc(r)&&!kid(r)&&r.y>=2000&&P(r)>=40).sort(byS);return {c,it}}).filter(x=>x.it.length>=3);
+    const col=(EX.cols||[]).map(c=>{const it=c.todo.map(o=>RID.get(o.id)).filter(r=>r&&free(r)&&!first(r).length&&!doc(r)&&!kid(r)&&r.y>=2000&&P(r)>=40).sort(byS);return {c,it}}).filter(x=>x.it.length>=3);
     const people=k=>col.filter(x=>x.c.kind===k).sort((a,b)=>b.c.avg-a.c.avg).slice(0,4).map(x=>({title:(k==='d'?'Režie: ':'Hraje: ')+x.c.name,items:x.it.slice(0,16)}));
     const lt=later.map(i=>RID.get(i)).filter(r=>r&&free(r));
     return [lt.length?{title:'Na jindy',items:lt}:null,pick('Pětihvězdičkové, dej si je znovu',r=>r.s===5,{}),pick('Komedie, které máš rád',r=>has(r,'Komedie'),{g:{Komedie:1}}),pick('Akce, kterou máš rád',r=>has(r,'Akční'),{g:{'Akční':1}}),
       rate.length?{title:'Viděl jsi to? Ohodnoť to na ČSFD',items:rate}:null,...people('d'),...people('a'),
       {title:'Bondovky, které ti chybí',items:RECS.filter(r=>r.spec==='bond'&&r.mine==null).sort((a,b)=>b.y-a.y)}]}};
-const NAV=[['dnes','Dnes večer'],['serialy','Seriály'],['filtr','Vybrat podle sebe'],['moje','Moje oblíbené'],['hledat','Hledat']];
+const NAV=[['dnes','Dnes večer'],['serialy','Seriály'],['filtr','Filtry'],['moje','Moje oblíbené'],['hledat','Hledat']];
 
 /* ---------- state ---------- */
 const S={page:'dnes',zone:'rows',ni:0,rows:[],ri:0,col:{},F:mk(),pi:0,list:[],gi:0,ci:0,q:'',kr:0,kc:0,det:null};
@@ -260,6 +275,7 @@ const cs=(o,l)=>o.r==null?'':`<span class="cs${o.r>=70?'':o.r>=30?' m':' lo'}">$
 const mp={};let mpU=new Set();function moodPic(o){if(!(o.k in mp)){const x=run(o.filt).filter(r=>wide(r,'')&&!mpU.has(r.id)).slice(0,12).sort((a,b)=>(b.n||0)-(a.n||0))[0];if(x)mpU.add(x.id);mp[o.k]=x||null}return mp[o.k]?wide(mp[o.k],'w500'):''}
 function card(o){const d=document.createElement('div');d.className='c';
   if(o.kind==='all'){d.className='c all';d.innerHTML=`<b>Zobrazit všechny</b><small>${o.n} titulů, můžeš dál filtrovat</small>`;return d}
+  if(o.kind==='rnd'){d.className='c all';d.innerHTML=`<b>${esc(o.t)}</b><small>${esc(o.d)}</small>`;return d}
   if(o.kind==='mood'){const x=moodPic(o);d.className='c mood';d.innerHTML=`${x?`<img class="b" decoding="async" src="${esc(x)}" alt="">`:''}<i></i><div><b>${esc(o.t)}</b><small>${esc(o.d)}</small></div>`;return d}
   const a=art(o.id),w=wide(o,'w500'),lg=o.logo||a[2],src=w||csimg(o.p,'w360h510');
   const a0=o.ar||a[3]||2,ar=Math.abs(a0),lw=Math.min(230,78*ar);
@@ -277,24 +293,33 @@ function openPage(k){if(PAGES[S.page])mem[S.page]={ri:S.ri,col:S.col};S.page=k;S
   else if(k==='filtr'){drawPan();results()}else{drawKb();search()}
   drawNav()}
 function drawNav(){$('#nav').innerHTML=NAV.map((n,i)=>`<span class="${n[0]===S.page?'on':''}${S.zone==='nav'&&S.ni===i?' f':''}">${n[1]}</span>`).join('')}
-function layout(){$('#rc').style.transform=`translateY(${-S.ri*ROWH}px)`;for(const[i,e]of live)if(i<S.ri-1||i>S.ri+2){e.remove();live.delete(i)}
-  for(let i=Math.max(0,S.ri-1);i<=Math.min(S.rows.length-1,S.ri+2);i++){let e=live.get(i);if(!e){e=document.createElement('div');e.className='row';e.style.top=i*ROWH+'px';e.innerHTML=`<h2>${esc(S.rows[i].title)}</h2><div class="tr"></div>`;e._t=new Map();$('#rc').append(e);live.set(i,e)}
-    e.classList.toggle('cur',i===S.ri);strip(e,S.rows[i].items,S.col[i]||0,S.zone==='rows'&&i===S.ri&&!S.det)}}
+let lT=0;
+function layout(){$('#rc').style.transform=`translateY(${-S.ri*ROWH}px)`;const on=S.zone==='rows'&&!S.det&&!!S.rows[S.ri],g=$('#ring');g.hidden=!on;
+  if(on){const n=S.rows[S.ri].items.length,f=Math.min(S.col[S.ri]||0,n-1);g.style.transform=`translateX(${(f-Math.max(0,Math.min(f-1,n-4)))*STEP}px)`}
+  // what is on the screen now; the row above and the one after next are built when the slide is over
+  for(let i=S.ri;i<=Math.min(S.rows.length-1,S.ri+1);i++)drawRow(i);const up=live.get(S.ri-1);if(up)up.classList.remove('cur');
+  clearTimeout(lT);lT=setTimeout(()=>{if(!PAGES[S.page])return;for(const[i,e]of live)if(i<S.ri-1||i>S.ri+2){e.remove();live.delete(i)}[S.ri+2,S.ri-1].forEach(i=>{if(S.rows[i])drawRow(i)})},260)}
+function drawRow(i){let e=live.get(i);if(!e){e=document.createElement('div');e.className='row';e.style.top=i*ROWH+'px';e.innerHTML=`<h2>${esc(S.rows[i].title)}</h2><div class="tr"></div>`;e._t=new Map();$('#rc').append(e);live.set(i,e)}
+  e.classList.toggle('cur',i===S.ri);strip(e,S.rows[i].items,S.col[i]||0,S.zone==='rows'&&i===S.ri&&!S.det)}
 function strip(e,items,f,on){f=Math.min(f,items.length-1);const tr=e.querySelector('.tr'),off=Math.max(0,Math.min(f-1,items.length-4));tr.style.transform=`translateX(${-off*STEP}px)`;
   for(const[j,t]of e._t)if(j<off-2||j>off+6){t.remove();e._t.delete(j)}
   for(let j=Math.max(0,off-2);j<=Math.min(items.length-1,off+6);j++){let t=e._t.get(j);if(!t){t=card(items[j]);t.style.left=j*STEP+'px';tr.append(t);e._t.set(j,t)}t.classList.toggle('f',on&&j===f)}}
 const cur=()=>{const R=S.rows[S.ri];return R?R.items[Math.min(S.col[S.ri]||0,R.items.length-1)]:null};
-let hT=0,bgT=0;
-function hero(now){clearTimeout(hT);hT=setTimeout(drawHero,now?0:140)}
+let hT=0;
+function hero(now){clearTimeout(hT);hT=setTimeout(drawHero,now?0:230)}
 const title=(o,max)=>{const lg=o.logo||art(o.id)[2],a0=o.ar||art(o.id)[3]||2,ar=Math.abs(a0);if(lg){const w=Math.round(Math.min(max||560,150*ar));return `<img class="lg${a0<0?' inv':''}" style="width:${w}px;height:${Math.round(w/ar)}px" src="${T}w500${esc(lg)}" alt="${esc(o.t)}" data-t="${esc(o.t)}">${(o.ot||o.name)&&!nrm(o.ot||o.name).includes(nrm(o.t))?`<div class="cz">${esc(o.t)}</div>`:''}`}return `<h1 class="${(o.t||'').length>24?'long':''}">${esc(o.t)}</h1>`};
 const fixLogo=el=>{const l=el.querySelector('.lg');if(l)l.onerror=()=>{const h=document.createElement('h1');h.textContent=l.dataset.t;l.replaceWith(h);const z=el.querySelector('.cz');if(z)z.remove()}};
 function metaL(o){if(o.show){const a=[];if(o.out.length)a.push('Nově '+seasL(o.out));if(o.fut.length)a.push(seasL(o.fut.slice(0,1))+' přijde '+o.fut[0][1]);return [cs(o,1),...a.map(esc)].filter(Boolean).join(' · ')}
   const a=[o.y,o.type==='serial'?'':mins(o.len),(o.g||[]).slice(0,2).join(', ')].filter(Boolean).map(esc);if(o.r!=null)a.unshift(cs(o,1));
-  if(o.s!=null)a.unshift(`<b>Dal jsi ${String(o.s).replace('.',',')} z 5</b>`);else if(o.pct)a.unshift(P(o)>=40?`<b>${word(P(o))}</b>`:word(P(o)));return a.join(' · ')}
-function setBg(u){const b=$('#bg');if(b._u===u)return;b._u=u;b.classList.remove('on');clearTimeout(bgT);if(!u)return;const i=new Image();i.onload=()=>{if(b._u===u){b.src=u;b.classList.add('on')}};i.src=u}
+  if(o.s!=null)a.unshift(`<b>Dal jsi ${String(o.s).replace('.',',')} z 5</b>`);else if(o.pct)a.unshift(chance(P(o)));return a.join(' · ')}
+function setBg(u){const b=$('#bg');if(b._u===u)return;b._u=u;const old=()=>[...b.children].forEach(x=>{if(x.dataset.u!==u){x.classList.remove('on');setTimeout(()=>x.remove(),340)}});if(!u){old();return}
+  const i=new Image();i.alt='';i.dataset.u=u;i.src=u;const go=()=>{if(b._u!==u)return;old();b.append(i);requestAnimationFrame(()=>requestAnimationFrame(()=>i.classList.add('on')))};i.decode().then(go,()=>{if(b._u===u&&i.naturalWidth)go()})}
+// download (not decode) the photo of the next title, so it is ready when the remote gets there
+let wT=0;const warmed=new Set();function warm(){clearTimeout(wT);wT=setTimeout(()=>{const R=S.rows[S.ri],c=S.col[S.ri]||0;[R&&R.items[c+1],S.rows[S.ri+1]&&S.rows[S.ri+1].items[S.col[S.ri+1]||0]].forEach(o=>{const u=o&&!o.kind&&photo(o,'w1280');if(u&&!warmed.has(u)){warmed.add(u);new Image().src=u}})},350)}
 function drawHero(){const o=cur(),h=$('#hero');if(!o||!PAGES[S.page])return;
-  if(o.kind){const L=run(o.filt),t=o.kind==='mood'?o.t:S.rows[S.ri].title;h.innerHTML=`<h1>${esc(t)}</h1><div class="meta">${plural(L.length,'titul','tituly','titulů')}</div>${o.d?`<div class="pl">${esc(o.d[0].toUpperCase()+o.d.slice(1))}.</div>`:''}`;const x=o.kind==='mood'?(moodPic(o),mp[o.k]):L.find(r=>wide(r,''));setBg(x?wide(x,'w1280'):'');return}
-  h.innerHTML=`${title(o)}<div class="meta">${metaL(o)}</div><div class="pl">${esc(plotOf(o))}</div>`;fixLogo(h);setBg(wide(o,'w1280'))}
+  if(o.kind==='rnd'){h.innerHTML=`<h1>${esc(o.t)}</h1><div class="pl">Náhodný film, který tě podle odhadu bude spíš bavit. Když nesedne, dáš Jiný film.</div>`;setBg('');return}
+  if(o.kind){const L=run(o.filt),t=o.kind==='mood'?o.t:S.rows[S.ri].title;h.innerHTML=`<h1>${esc(t)}</h1><div class="meta">${plural(L.length,'titul','tituly','titulů')}</div>${o.d?`<div class="pl">${esc(o.d[0].toUpperCase()+o.d.slice(1))}.</div>`:''}`;const x=o.kind==='mood'?(moodPic(o),mp[o.k]):L.find(r=>wide(r,''));setBg(x?photo(x,'w1280'):'');return}
+  h.innerHTML=`${title(o)}<div class="meta">${metaL(o)}</div><div class="pl">${esc(plotOf(o))}</div>`;fixLogo(h);setBg(photo(o,'w1280'));warm()}
 
 /* ---------- result grid (finder, search) ---------- */
 const GC=3,GW=432,GH=282,gl=new Map();
@@ -342,12 +367,12 @@ function search(){if(!SI)SI=[...RID.values()].filter(r=>r.spec!=='season').map(r
 let qT=0;function press(k){if(k==='<')S.q=S.q.slice(0,-1);else if(k==='clr')S.q='';else S.q+=k;drawKb();clearTimeout(qT);qT=setTimeout(search,250)}
 
 /* ---------- detail ---------- */
-function similar(o){const g=new Set(o.g||[]),th=new Set(art(o.id)[5]||[]);return pool(DEF).filter(r=>r.id!==o.id&&!doc(r)&&!kid(r)&&(r.type==='serial')===(o.type==='serial')&&has(r,'Animovaný')===has(o,'Animovaný')&&P(r)>=45&&wide(r,'')&&(r.g||[]).some(x=>g.has(x)&&x!=='Drama'||g.size===1&&g.has(x))).map(r=>{let s=0;(r.g||[]).forEach(x=>g.has(x)&&(s+=x==='Drama'?1:2));s-=Math.max(0,(r.g||[]).length-3)*.5;(art(r.id)[5]||[]).forEach(x=>th.has(x)&&(s+=2.5));if((r.d||[]).some(x=>(o.d||[]).includes(x)))s+=4;s-=Math.min(6,Math.abs((r.y||0)-(o.y||0))/6);return [s+score(r)/40,r]}).sort((a,b)=>b[0]-a[0]).slice(0,14).map(x=>x[1])}
+function similar(o){const g=new Set(o.g||[]),th=new Set(art(o.id)[5]||[]);const next=RECS.filter(r=>{const p=first(r);return p.length&&p.length<3&&p[p.length-1][1]===o.id&&free(r)&&wide(r,'')});return next.concat(pool(DEF)).filter(r=>r.id!==o.id&&!doc(r)&&!kid(r)&&(r.type==='serial')===(o.type==='serial')&&has(r,'Animovaný')===has(o,'Animovaný')&&P(r)>=45&&wide(r,'')&&(r.g||[]).some(x=>g.has(x)&&x!=='Drama'||g.size===1&&g.has(x))).map(r=>{let s=0;(r.g||[]).forEach(x=>g.has(x)&&(s+=x==='Drama'?1:2));s-=Math.max(0,(r.g||[]).length-3)*.5;(art(r.id)[5]||[]).forEach(x=>th.has(x)&&(s+=2.5));if((r.d||[]).some(x=>(o.d||[]).includes(x)))s+=4;s-=Math.min(6,Math.abs((r.y||0)-(o.y||0))/6);return [s+score(r)/40,r]}).sort((a,b)=>b[0]-a[0]).slice(0,14).map(x=>x[1])}
 function why(o){const m=MF.films[o.id];if(m)return [m.a,m.n];const w=[];for(const x of o.why||[]){if(/^hraje /.test(x))w.push('Hraje '+x.slice(6)+', kterého máš v oblibě');else if(/^režie /.test(x))w.push('Režie: '+x.slice(6)+', tvůj oblíbený tvůrce');else if(/^témata, která/.test(x))w.push('Témata, která si vybíráš: '+x.split(': ')[1]);else if(/série, kterou/.test(x))w.push(x[0].toUpperCase()+x.slice(1))}return [w.slice(0,2).join('. '),'']}
-function openDet(o,keep){const st=S.det;S.det={o,z:'b',bi:0,si:0,sim:similar(o),up:keep===false?null:st};drawDet(1);if(PAGES[S.page])layout();else drawGrid()}
-function btns(o){if(S.det&&S.det.ask)return [['n1','Dnes na to nemám chuť'],['n2','Není to můj styl'],['n3','Někdy jindy']];const b=[];if(playable(o))b.push(['play','▶  Pustit ve Stremiu']);b.push(['trail','Ukázka']);if(o.s==null&&!o.show)b.push(['seen',seen.has(o.id)?'Vrátit mezi neviděné':'Už jsem viděl'],['no',fb[o.id]===-1||off(o)?'Vrátit do nabídky':'Tohle ne']);return b}
+function openDet(o,keep){const st=S.det;const D=S.det={o,z:'b',bi:0,si:0,sim:[],up:keep===false?null:st};drawDet(1);setTimeout(()=>{D.sim=similar(o);if(S.det===D&&D.sim.length){$('#ds h2').textContent='Podobné';drawDet()}},60);if(PAGES[S.page])layout();else drawGrid()}
+function btns(o){if(S.det&&S.det.ask)return [['n1','Dnes na to nemám chuť'],['n2','Není to můj styl'],['n3','Někdy jindy']];const b=[];if(playable(o))b.push(['play','▶  Pustit ve Stremiu']);if(S.det&&S.det.rnd)b.push(['rnd','Jiný film']);b.push(['trail','Ukázka']);if(o.s==null&&!o.show)b.push(['seen',seen.has(o.id)?'Vrátit mezi neviděné':'Už jsem viděl'],['no',fb[o.id]===-1||off(o)?'Vrátit do nabídky':'Tohle ne']);return b}
 function drawDet(full){const D=S.det,d=$('#det'),o=D.o;d.hidden=false;
-  if(full){const u=wide(o,'w1280')||csimg(o.p,'w420h600'),[a,n]=why(o);const prev=(o.prev||[]).filter(p=>!p[2]);
+  if(full){const u=photo(o,'w1280')||csimg(o.p,'w420h600'),[a,n]=why(o);const prev=o.s==null&&o.mine==null?first(o):[];
     const m=metaL(o),nb=[o.pct&&o.s==null&&!o.show?`Šance ${P(o)} %, že mu dáš 4 nebo 5 hvězd`:''].filter(Boolean).join(', ');
     d.innerHTML=`${u?`<img class="dbg" src="${esc(u)}" alt="">`:''}<div class="dsh"></div><div id="dl">${title(o,620)}<div class="meta">${m}</div><div class="pl">${esc(plotOf(o))}</div>
       ${(o.d||[]).length||(o.a||[]).length?`<div class="ppl">${(o.d||[]).length?'Režie '+esc(o.d.slice(0,2).join(', ')):''}${(o.d||[]).length&&(o.a||[]).length?' · ':''}${(o.a||[]).length?'Hrají '+esc(o.a.slice(0,3).join(', ')):''}</div>`:''}
@@ -360,6 +385,7 @@ function closeDet(){const u=S.det.up;S.det=u||null;if(u){drawDet(1);return}$('#d
   if(PAGES[S.page]){layout();hero(1)}else drawGrid()}
 function act(k,o){
   if(k==='play'){const v=(window.TV_IDS||{})[o.id]||(o.imdb?(o.type==='serial'?'s:':'m:')+o.imdb:'');const[t,i]=v.split(':');const lp=store.get('tvPlayed',{});lp[o.id]=Date.now();store.set('tvPlayed',lp);const kind=t==='s'||o.show?'series':'movie';if(window.TV&&TV.play)TV.play(kind,i);else toast('Pustilo by se: '+o.t+' ('+kind+' '+i+')')}
+  else if(k==='rnd')surprise();
   else if(k==='trail'){const u='https://www.youtube.com/results?search_query='+encodeURIComponent((o.ot||o.t)+' '+(o.y||'')+' trailer');if(window.TV&&TV.open)TV.open(u);else window.open(u,'_blank','noopener')}
   else if(k==='seen'){if(seen.has(o.id))seen.delete(o.id);else{seen.add(o.id);toast('Dobře, už ho nebudu nabízet')}store.set('seen',[...seen]);S.dirty=1;drawDet()}
   else if(k==='no'){if(fb[o.id]===-1||off(o)){delete fb[o.id];later=later.filter(x=>x!==o.id);if(tonight.ids)tonight.ids=tonight.ids.filter(x=>x!==o.id);saveNo(o,'');toast('Je zpátky v nabídce')}else{S.det.ask=1;S.det.bi=0}drawDet()}
@@ -370,7 +396,9 @@ function saveNo(o,k){if(k)why3[o.id]=[k,today()];else delete why3[o.id];store.se
 /* ---------- remote control ---------- */
 function setZone(z){S.zone=z;drawNav();if(PAGES[S.page])layout();else{if(S.page==='filtr')drawPan();else drawKb();drawGrid()}}
 const firstZone=()=>PAGES[S.page]?'rows':S.page==='filtr'?'pan':'kb';
-function pick(o){if(!o)return;if(o.kind){S.F=mk(o.filt);S.pi=0;S.zone='grid';S.back=S.page;openPage('filtr');S.zone=S.list.length?'grid':'pan';drawPan();drawGrid();return}openDet(o)}
+const rndSeen=new Set();
+function surprise(){const L=RECS.filter(r=>free(r)&&!first(r).length&&r.type==='film'&&r.y>=2000&&r.y<=YEAR&&(r.n||0)>=2500&&P(r)>=60&&near(r)&&playable(r)&&wide(r,'')&&!doc(r)&&!kid(r)&&!fam(r)&&!off(r)&&!has(r,'Animovaný','Krátkometrážní'));let A=L.filter(r=>!rndSeen.has(r.id));if(!A.length){rndSeen.clear();A=L}const o=A[Math.floor(Math.random()*A.length)];if(!o)return;const again=!!S.det;rndSeen.add(o.id);openDet(o,false);S.det.rnd=1;S.det.bi=again?1:0;drawDet()}
+function pick(o){if(!o)return;if(o.kind==='rnd'){surprise();return}if(o.kind){S.F=mk(o.filt);S.pi=0;S.zone='grid';S.back=S.page;openPage('filtr');S.zone=S.list.length?'grid':'pan';drawPan();drawGrid();return}openDet(o)}
 function move(d){
   if(S.det){const D=S.det;if(D.z==='b'){const n=btns(D.o).length;if(d==='left'&&D.bi>0)D.bi--;else if(d==='right'&&D.bi<n-1)D.bi++;else if(d==='down'&&D.sim.length)D.z='s';else return}
     else{if(d==='left'&&D.si>0)D.si--;else if(d==='right'&&D.si<D.sim.length-1)D.si++;else if(d==='up')D.z='b';else return}drawDet();return}
@@ -412,7 +440,7 @@ document.addEventListener('keydown',e=>{const k=e.key,d={ArrowUp:'up',ArrowDown:
   if(S.page==='hledat'&&!S.det){if(k==='Backspace'){e.preventDefault();press('<')}else if(k.length===1&&/[\p{L}\p{N} ]/u.test(k)){e.preventDefault();press(k.toLowerCase())}}},true);
 
 /* ---------- start: pictures and logos first (they also say what is for kids), then the page ---------- */
-const RAW='https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/',V='1798747790';
+const RAW='https://raw.githubusercontent.com/nemi321-dot/talkies/main/tv/web/',V='1798759738';
 // fetch instead of <script src>: raw.githubusercontent.com serves text/plain with nosniff
 async function get(n){for(const u of [n,RAW+n]){try{const r=await fetch(u+'?v='+V);if(!r.ok)continue;const t=await r.text();if(t.startsWith('window.TV_'))return t}catch(e){}}return ''}
 (async()=>{const t=await get('art.js');try{ART=JSON.parse(t.slice(t.indexOf('=')+1,t.lastIndexOf(';')));TH=ART._th||[];SHOWS=ART._shows||{}}catch(e){}
