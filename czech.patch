@@ -1300,7 +1300,7 @@ index 0000000..ed8f260
 +    }
 +}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..14b390d 100644
+index a7425a2..99764f3 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -1796,9 +1796,8 @@ index a7425a2..14b390d 100644
 -        trendPicks = trending.cached(Trending.TRENDING);
 -        indiaPicks = trending.cached(Trending.INDIA);
 +        loadCatalogPicks();
-     }
- 
--    private List<Trending.Pick> picksFor(int t) { return t == 0 ? recentPicks : t == 1 ? trendPicks : indiaPicks; }
++    }
++
 +    /**
 +     * files/family_tabs.txt (the family TV): the tabs start with the kids' ones (Netflix, Czech for sure); the personal
 +     * tabs (Tipy, Rozkoukáno, Zopakuj si) are left out, and Chci vidět only has the favorites marked there.
@@ -1841,8 +1840,9 @@ index a7425a2..14b390d 100644
 +    private boolean noCatalogPicks() {
 +        for (List<Trending.Pick> l : catalogPicks) if (!l.isEmpty()) return false;
 +        return true;
-+    }
-+
+     }
+ 
+-    private List<Trending.Pick> picksFor(int t) { return t == 0 ? recentPicks : t == 1 ? trendPicks : indiaPicks; }
 +    private List<Trending.Pick> picksFor(int t) {
 +        if (t == TAB_CONTINUE) {
 +            if (familyTabs()) return new ArrayList<>();
@@ -3075,7 +3075,7 @@ index a7425a2..14b390d 100644
              prefs.edit().putInt("appearance", mode).apply();
              setStatus(look[0], APPEARANCE[mode]);
              day = isDayNow();
-@@ -2100,55 +2686,57 @@ public class HomeActivity extends Activity {
+@@ -2100,55 +2686,63 @@ public class HomeActivity extends Activity {
              focusMenu(menuIdx);
          }, true);
          final View[] fy = new View[1];
@@ -3102,6 +3102,12 @@ index a7425a2..14b390d 100644
 -        adb[0] = addRow("Network debugging", "Checking…", this::openNetworkDebugging, false);
 +        adb[0] = addRow("Ladění přes síť", "Zjišťuji…", this::openNetworkDebugging, false);
          checkNetworkDebugging(st -> { if (adb[0].isAttachedToWindow()) setStatus(adb[0], st); });
++        if (LocalAdb.needed()) {
++            addRow("Ukončovat Netflix na pozadí", LocalAdb.allowed(this) ? "Povoleno" : "Povolit", () -> {
++                if (!LocalAdb.allowed(this)) Toast.makeText(this, "Potvrďte dotaz na ladění a zaškrtněte Vždy povolit.", Toast.LENGTH_LONG).show();
++                LocalAdb.endNetflix(this, true);
++            }, false);
++        }
          // Switch between Talkies and another launcher with Android's Home app chooser.
 -        addRow("Home app", currentHomeName(), () -> start(new Intent(Settings.ACTION_HOME_SETTINGS)), false);
 +        addRow("Domovská aplikace", currentHomeName(), () -> start(new Intent(Settings.ACTION_HOME_SETTINGS)), false);
@@ -3152,7 +3158,7 @@ index a7425a2..14b390d 100644
          TextView nt = notice.findViewById(R.id.input_label);
          nt.setSingleLine(false);
          nt.setMaxLines(3);
-@@ -2170,7 +2758,7 @@ public class HomeActivity extends Activity {
+@@ -2170,7 +2764,7 @@ public class HomeActivity extends Activity {
      }
  
      private void fillChannelsMenu() {
@@ -3161,7 +3167,7 @@ index a7425a2..14b390d 100644
          menuMode = MENU_CHANNELS;
          for (Channels.Channel ch : editList) {
              final Channels.Channel c = ch;
-@@ -2188,9 +2776,9 @@ public class HomeActivity extends Activity {
+@@ -2188,9 +2782,9 @@ public class HomeActivity extends Activity {
          boolean first = true;
          for (int i = 0; i < editList.size() && i < menuItems.size(); i++) {
              Channels.Channel ch = editList.get(i);
@@ -3173,7 +3179,7 @@ index a7425a2..14b390d 100644
              setStatus(menuItems.get(i), status);
          }
      }
-@@ -2201,7 +2789,7 @@ public class HomeActivity extends Activity {
+@@ -2201,7 +2795,7 @@ public class HomeActivity extends Activity {
          menuMoving = true;
          beforeEdit = new ArrayList<>(editList);
          channelStatuses();
@@ -3182,7 +3188,7 @@ index a7425a2..14b390d 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -2251,13 +2839,13 @@ public class HomeActivity extends Activity {
+@@ -2251,13 +2845,13 @@ public class HomeActivity extends Activity {
  
      private String sleepStatus() {
          int left = Sleep.minutesLeft(this);
@@ -3199,7 +3205,7 @@ index a7425a2..14b390d 100644
          closeMenu();
          Intent i = new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.oemlink.AccessibilitySettingsActivity");
          if (pm.resolveActivity(i, 0) == null) i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-@@ -2286,7 +2874,7 @@ public class HomeActivity extends Activity {
+@@ -2286,7 +2880,7 @@ public class HomeActivity extends Activity {
      private void freeMemory(View row) {
          ActivityManager am = getSystemService(ActivityManager.class);
          long before = availableMb();
@@ -3208,7 +3214,7 @@ index a7425a2..14b390d 100644
          for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
              if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
              if (ai.packageName.equals(getPackageName())) continue;
-@@ -2294,7 +2882,7 @@ public class HomeActivity extends Activity {
+@@ -2294,7 +2888,7 @@ public class HomeActivity extends Activity {
          }
          row.postDelayed(() -> {
              long after = availableMb();
@@ -3217,7 +3223,7 @@ index a7425a2..14b390d 100644
          }, 800);
      }
  
-@@ -2304,10 +2892,49 @@ public class HomeActivity extends Activity {
+@@ -2304,10 +2898,49 @@ public class HomeActivity extends Activity {
          boolean online = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                  || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
          icons[P_WIFI].setAlpha(online ? 1f : 0.45f);
@@ -3269,7 +3275,7 @@ index a7425a2..14b390d 100644
      private void loadWallpaper() {
          File dir = getExternalFilesDir(null);
          File f = null;
-@@ -2316,6 +2943,7 @@ public class HomeActivity extends Activity {
+@@ -2316,6 +2949,7 @@ public class HomeActivity extends Activity {
                  File c = new File(dir, name);
                  if (c.isFile()) { f = c; break; }
              }
@@ -3277,7 +3283,7 @@ index a7425a2..14b390d 100644
          }
          long stamp = f == null ? 0 : f.lastModified() ^ f.length();
          if (stamp == wallpaperStamp) return;
-@@ -2326,15 +2954,19 @@ public class HomeActivity extends Activity {
+@@ -2326,15 +2960,19 @@ public class HomeActivity extends Activity {
              updateAmbient();
              return;
          }
@@ -3306,7 +3312,7 @@ index a7425a2..14b390d 100644
      }
  
      // ---------------------------------------------------------------- lifecycle
-@@ -2372,23 +3004,16 @@ public class HomeActivity extends Activity {
+@@ -2372,23 +3010,16 @@ public class HomeActivity extends Activity {
          weatherLine = weather.cached();
          updateInfo();
          refreshOnline();
@@ -3336,7 +3342,7 @@ index a7425a2..14b390d 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,8 +3040,8 @@ public class HomeActivity extends Activity {
+@@ -2415,8 +3046,8 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
@@ -3346,7 +3352,7 @@ index a7425a2..14b390d 100644
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
      }
-@@ -2426,10 +3051,12 @@ public class HomeActivity extends Activity {
+@@ -2426,10 +3057,12 @@ public class HomeActivity extends Activity {
          super.onPause();
          SleepService.learn(null);
          inFront = false;
@@ -3360,7 +3366,7 @@ index a7425a2..14b390d 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +3065,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +3071,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -3375,7 +3381,7 @@ index a7425a2..14b390d 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +3079,117 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +3085,134 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -3387,8 +3393,25 @@ index a7425a2..14b390d 100644
 +            root.postDelayed(stopStockHome, 5000);
 +            root.removeCallbacks(stopIdleStremio);
 +            root.postDelayed(stopIdleStremio, STREMIO_IDLE_MS);
++            if (LocalAdb.needed()) {
++                // Netflix is started by the system about 40 s after boot; later it stays 14 minutes after you leave it.
++                root.removeCallbacks(endNetflix);
++                root.postDelayed(endNetflix, 14 * 60_000L);
++                long up = android.os.SystemClock.elapsedRealtime();
++                root.removeCallbacks(askForNetflix);
++                if (LocalAdb.shouldAsk(this)) root.postDelayed(askForNetflix, 20_000L);
++                if (up < 3 * 60_000L) {
++                    root.removeCallbacks(endNetflixAtBoot);
++                    root.postDelayed(endNetflixAtBoot, Math.max(5_000L, 100_000L - up));
++                }
++            }
 +        }
 +    }
++
++    /** Ends Netflix unless it is on screen (Android 14 and later, see LocalAdb); every return home starts the wait again. */
++    private final Runnable endNetflix = () -> LocalAdb.endNetflix(this, false);
++    private final Runnable endNetflixAtBoot = () -> LocalAdb.endNetflix(this, false);
++    private final Runnable askForNetflix = () -> { if (hasWindowFocus()) LocalAdb.endNetflix(this, false); };
 +
 +    /** Stremio (UI plus its streaming server) holds about 330 MB after use: end it once home has been in front a while. */
 +    private static final long STREMIO_IDLE_MS = 15 * 60_000L;
@@ -3495,6 +3518,208 @@ index a7425a2..14b390d 100644
          // Home: back to the dock at the top, on the Trending tab.
          if (menuMoving) endMenuMove(false);
          if (zone == Z_MENU) {
+diff --git a/app/src/main/java/com/techpp/glass/LocalAdb.java b/app/src/main/java/com/techpp/glass/LocalAdb.java
+new file mode 100644
+index 0000000..9636a6f
+--- /dev/null
++++ b/app/src/main/java/com/techpp/glass/LocalAdb.java
+@@ -0,0 +1,196 @@
++package com.techpp.glass;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.os.Build;
++import android.util.Base64;
++import android.util.Log;
++
++import java.io.DataInputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.math.BigInteger;
++import java.net.InetSocketAddress;
++import java.net.Socket;
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++import java.nio.charset.StandardCharsets;
++import java.security.KeyFactory;
++import java.security.KeyPair;
++import java.security.KeyPairGenerator;
++import java.security.PrivateKey;
++import java.security.interfaces.RSAPrivateCrtKey;
++import java.security.spec.PKCS8EncodedKeySpec;
++
++import javax.crypto.Cipher;
++
++/**
++ * Ends Netflix on Android 14 and later, where an app may no longer end another one (killBackgroundProcesses does nothing)
++ * and none of Android's own switches keep Netflix from starting itself. Talkies connects to this device's own adb
++ * (network debugging, 127.0.0.1:5555) with a key of its own, allowed once by the user in Android's dialog, and runs the
++ * one fixed command below. Debugging off or not allowed: nothing happens.
++ */
++final class LocalAdb {
++    private static final String TAG = "GlassAdb";
++    private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f, OKAY = 0x59414b4f, CLSE = 0x45534c43, WRTE = 0x45545257;
++    private static final int WORDS = 64;  // of a 2048-bit key
++    /** What a signature of a SHA-1 digest starts with (PKCS #1); adb's 20-byte token stands for the digest. */
++    private static final byte[] SHA1 = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14};
++
++    private static final String END_NETFLIX = "if ! pidof com.netflix.ninja >/dev/null; then echo not running; "
++            + "elif dumpsys activity activities | grep -i resumedActivity | grep -q com.netflix.ninja; then echo in front; "
++            + "else am force-stop com.netflix.ninja; echo ended; fi";
++
++    private LocalAdb() { }
++
++    static boolean needed() { return Build.VERSION.SDK_INT >= 34; }
++
++    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("local_adb", Context.MODE_PRIVATE); }
++
++    static boolean allowed(Context c) { return prefs(c).getBoolean("ok", false); }
++
++    /** The user hasn't allowed it yet and may still be asked without asking for it. */
++    static boolean shouldAsk(Context c) { return !allowed(c) && prefs(c).getInt("asked", 0) < 3; }
++
++    /**
++     * In the background: ends Netflix unless it is on screen. Android's question comes up by itself at most three times,
++     * only with the screen on, and again when a permission given before has run out; otherwise only when asked for (ask,
++     * from Control Center).
++     */
++    static void endNetflix(Context context, boolean ask) {
++        final Context c = context.getApplicationContext();
++        new Thread(() -> {
++            synchronized (LocalAdb.class) {
++                SharedPreferences p = prefs(c);
++                boolean on = c.getSystemService(android.os.PowerManager.class).isInteractive();
++                boolean may = ask || on && (p.getInt("asked", 0) < 3 || p.getBoolean("ok", false));
++                try {
++                    String said = run(c, END_NETFLIX, may);
++                    if (said == null) {
++                        Log.w(TAG, "Not allowed");
++                        p.edit().putBoolean("ok", false).apply();
++                    } else {
++                        Log.i(TAG, "Netflix: " + said.trim());
++                        p.edit().putBoolean("ok", true).apply();
++                    }
++                } catch (Exception e) {
++                    Log.w(TAG, "No local adb: " + e);
++                }
++            }
++        }, "local-adb").start();
++    }
++
++    /** The command's output, or null when the key isn't allowed. */
++    private static String run(Context c, String command, boolean mayAsk) throws Exception {
++        RSAPrivateCrtKey key = key(c);
++        try (Socket s = new Socket()) {
++            s.connect(new InetSocketAddress("127.0.0.1", 5555), 3_000);
++            s.setSoTimeout(10_000);
++            DataInputStream in = new DataInputStream(s.getInputStream());
++            OutputStream out = s.getOutputStream();
++            send(out, CNXN, 0x01000000, 4096, "host::\0".getBytes(StandardCharsets.UTF_8));
++            int step = 0;
++            while (true) {
++                Msg m = read(in);
++                if (m.command == CNXN) break;
++                if (m.command != AUTH || m.arg0 != 1) throw new IOException("Unexpected answer " + Integer.toHexString(m.command));
++                if (step == 0) {
++                    Cipher sign = Cipher.getInstance("RSA/ECB/PKCS1Padding");
++                    sign.init(Cipher.ENCRYPT_MODE, key);
++                    sign.update(SHA1);
++                    send(out, AUTH, 2, 0, sign.doFinal(m.data));
++                } else if (step == 1 && mayAsk) {
++                    Log.i(TAG, "Asking for permission");
++                    prefs(c).edit().putInt("asked", prefs(c).getInt("asked", 0) + 1).putBoolean("ok", false).apply();
++                    send(out, AUTH, 3, 0, publicKey(key));
++                    s.setSoTimeout(120_000);  // the question is on the screen
++                } else {
++                    return null;
++                }
++                step++;
++            }
++            s.setSoTimeout(20_000);
++            send(out, OPEN, 1, 0, ("shell:" + command + "\0").getBytes(StandardCharsets.UTF_8));
++            StringBuilder said = new StringBuilder();
++            while (true) {
++                Msg m = read(in);
++                if (m.command == WRTE) {
++                    said.append(new String(m.data, StandardCharsets.UTF_8));
++                    send(out, OKAY, 1, m.arg0, new byte[0]);
++                } else if (m.command == CLSE) {
++                    return said.toString();
++                }
++            }
++        }
++    }
++
++    // ---- messages ----
++
++    private static final class Msg {
++        int command, arg0;
++        byte[] data;
++    }
++
++    private static void send(OutputStream out, int command, int arg0, int arg1, byte[] data) throws IOException {
++        int sum = 0;
++        for (byte b : data) sum += b & 0xff;
++        ByteBuffer b = ByteBuffer.allocate(24 + data.length).order(ByteOrder.LITTLE_ENDIAN);
++        b.putInt(command).putInt(arg0).putInt(arg1).putInt(data.length).putInt(sum).putInt(~command).put(data);
++        out.write(b.array());
++        out.flush();
++    }
++
++    private static Msg read(DataInputStream in) throws IOException {
++        byte[] head = new byte[24];
++        in.readFully(head);
++        ByteBuffer b = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
++        Msg m = new Msg();
++        m.command = b.getInt(0);
++        m.arg0 = b.getInt(4);
++        int length = b.getInt(12);
++        if (length < 0 || length > 1 << 20) throw new IOException("Bad length");
++        m.data = new byte[length];
++        in.readFully(m.data);
++        return m;
++    }
++
++    // ---- the key, made on this device and kept in the app's private storage ----
++
++    private static RSAPrivateCrtKey key(Context c) throws Exception {
++        File f = new File(c.getNoBackupFilesDir(), "adb_key");
++        if (f.isFile()) {
++            byte[] b = new byte[(int) f.length()];
++            try (InputStream in = new FileInputStream(f)) { new DataInputStream(in).readFully(b); }
++            return (RSAPrivateCrtKey) KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(b));
++        }
++        KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
++        g.initialize(WORDS * 32);
++        KeyPair pair = g.generateKeyPair();
++        PrivateKey k = pair.getPrivate();
++        File tmp = new File(f.getPath() + ".tmp");
++        try (OutputStream out = new FileOutputStream(tmp)) { out.write(k.getEncoded()); }
++        if (!tmp.renameTo(f)) throw new IOException("Cannot save the key");
++        return (RSAPrivateCrtKey) k;
++    }
++
++    /** adb's own form of the public key: words, -1/n mod 2^32, n, 2^4096 mod n, e; little endian, in base64, and a name. */
++    private static byte[] publicKey(RSAPrivateCrtKey key) {
++        BigInteger n = key.getModulus(), word = BigInteger.ONE.shiftLeft(32);
++        ByteBuffer b = ByteBuffer.allocate(4 + 4 + WORDS * 4 * 2 + 4).order(ByteOrder.LITTLE_ENDIAN);
++        b.putInt(WORDS);
++        b.putInt(n.mod(word).modInverse(word).negate().intValue());
++        putNumber(b, n);
++        putNumber(b, BigInteger.ONE.shiftLeft(WORDS * 32 * 2).mod(n));
++        b.putInt(key.getPublicExponent().intValue());
++        return (Base64.encodeToString(b.array(), Base64.NO_WRAP) + " talkies@launcher\0").getBytes(StandardCharsets.UTF_8);
++    }
++
++    private static void putNumber(ByteBuffer b, BigInteger x) {
++        byte[] big = x.toByteArray();
++        for (int i = 0; i < WORDS * 4; i++) b.put(i < big.length ? big[big.length - 1 - i] : 0);
++    }
++}
 diff --git a/app/src/main/java/com/techpp/glass/PicksRow.java b/app/src/main/java/com/techpp/glass/PicksRow.java
 index dbe4bee..7595145 100644
 --- a/app/src/main/java/com/techpp/glass/PicksRow.java
