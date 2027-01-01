@@ -1143,8 +1143,164 @@ index 0000000..affe76b
 +        c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putString("cz_ep_" + series, video).apply();
 +    }
 +}
+diff --git a/app/src/main/java/com/techpp/glass/Favorites.java b/app/src/main/java/com/techpp/glass/Favorites.java
+new file mode 100644
+index 0000000..ed8f260
+--- /dev/null
++++ b/app/src/main/java/com/techpp/glass/Favorites.java
+@@ -0,0 +1,150 @@
++package com.techpp.glass;
++
++import android.content.Context;
++import android.util.Log;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Titles marked with "Přidat do oblíbených" (hold OK), newest first: files/favorites/list.json, with their own copies of
++ * the pictures, as a refresh of the other tabs deletes the ones it no longer needs. Shown first in "Chci vidět".
++ */
++final class Favorites {
++    private static final String TAG = "GlassFavorites";
++
++    private final File dir;
++    private List<Trending.Pick> items;  // null until read
++
++    Favorites(Context c) { dir = new File(c.getExternalFilesDir(null), "favorites"); }
++
++    /** The same key as for hidden titles: the IMDb (or iVysílání) id, else the title. */
++    static String key(Trending.Pick p) { return p.imdb != null && !p.imdb.isEmpty() ? p.imdb : "title:" + p.title; }
++
++    synchronized List<Trending.Pick> all() {
++        if (items == null) items = read();
++        return new ArrayList<>(items);
++    }
++
++    boolean has(String key) {
++        for (Trending.Pick p : all()) if (key(p).equals(key)) return true;
++        return false;
++    }
++
++    /** Saves a copy of the card as a film or series of its own; it opens the same way as where it was marked. */
++    synchronized boolean add(Trending.Pick from, String imdb, boolean series) {
++        List<Trending.Pick> list = all();
++        try {
++            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
++            Trending.Pick p = new Trending.Pick();
++            p.imdb = imdb;
++            p.title = from.title;
++            for (Trending.Pick q : list) if (key(q).equals(key(p))) return true;
++            p.id = from.id;
++            p.kind = series ? "series" : "movie";
++            p.tab = Trending.WANT;
++            boolean channel = "channel".equals(from.kind);  // a Continue card: its line is about the episode
++            p.pkg = channel ? Trending.STREMIO : from.pkg;
++            p.service = from.service == null ? "" : from.service;
++            p.meta = channel ? (series ? "Seriál" : "Film") : from.meta;
++            p.description = from.description;
++            p.netflixId = from.netflixId == null ? "" : from.netflixId;
++            String name = key(p).replaceAll("[^A-Za-z0-9]", "_") + "_" + System.currentTimeMillis();
++            p.image = copy(from.image, name + ".jpg");
++            p.poster = copy(from.poster, name + "_p.jpg");
++            if (p.image == null) p.image = p.poster;
++            if (p.image == null) throw new IOException("No picture");
++            list.add(0, p);
++            write(list);
++            items = list;
++            return true;
++        } catch (Exception e) {
++            Log.w(TAG, "Couldn't add " + from.title + ": " + e);
++            return false;
++        }
++    }
++
++    synchronized void remove(String key) {
++        List<Trending.Pick> list = all(), gone = new ArrayList<>();
++        for (Trending.Pick p : list) if (key(p).equals(key)) gone.add(p);
++        if (gone.isEmpty()) return;
++        list.removeAll(gone);
++        try {
++            write(list);
++        } catch (Exception e) {
++            Log.w(TAG, "Couldn't remove " + key + ": " + e);
++            return;
++        }
++        items = list;
++        for (Trending.Pick p : gone) {
++            p.image.delete();
++            if (p.poster != null) p.poster.delete();
++        }
++    }
++
++    private File copy(File from, String name) throws IOException {
++        if (from == null || !from.isFile()) return null;
++        File to = new File(dir, name);
++        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
++            byte[] buf = new byte[65536];
++            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
++        }
++        return to;
++    }
++
++    private void write(List<Trending.Pick> list) throws Exception {
++        JSONArray a = new JSONArray();
++        for (Trending.Pick p : list)
++            a.put(new JSONObject().put("id", p.id).put("kind", p.kind).put("imdb", p.imdb).put("title", p.title)
++                    .put("pkg", p.pkg).put("service", p.service).put("meta", p.meta).put("description", p.description)
++                    .put("netflix", p.netflixId).put("image", p.image.getName())
++                    .put("poster", p.poster == null ? "" : p.poster.getName()));
++        File tmp = new File(dir, "list.json.tmp");
++        try (OutputStream out = new FileOutputStream(tmp)) { out.write(a.toString().getBytes(StandardCharsets.UTF_8)); }
++        if (!tmp.renameTo(new File(dir, "list.json"))) throw new IOException("Cannot save favorites");
++    }
++
++    private List<Trending.Pick> read() {
++        List<Trending.Pick> out = new ArrayList<>();
++        File file = new File(dir, "list.json");
++        if (!file.isFile()) return out;
++        try (InputStream in = new FileInputStream(file)) {
++            ByteArrayOutputStream b = new ByteArrayOutputStream();
++            byte[] buf = new byte[8192];
++            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
++            JSONArray a = new JSONArray(new String(b.toByteArray(), StandardCharsets.UTF_8));
++            for (int i = 0; i < a.length(); i++) {
++                JSONObject o = a.getJSONObject(i);
++                Trending.Pick p = new Trending.Pick();
++                p.id = o.optInt("id", 0);
++                p.kind = o.optString("kind", "movie");
++                p.imdb = o.optString("imdb", "");
++                p.title = o.getString("title");
++                p.pkg = o.optString("pkg", Trending.STREMIO);
++                p.service = o.optString("service", "");
++                p.tab = Trending.WANT;
++                p.meta = o.optString("meta", "");
++                p.description = o.optString("description", "");
++                p.netflixId = o.optString("netflix", "");
++                p.image = new File(dir, o.getString("image"));
++                String poster = o.optString("poster", "");
++                p.poster = poster.isEmpty() ? null : new File(dir, poster);
++                out.add(p);
++            }
++        } catch (Exception e) {
++            Log.w(TAG, "Favorites not read: " + e);
++        }
++        return out;
++    }
++}
 diff --git a/app/src/main/java/com/techpp/glass/HomeActivity.java b/app/src/main/java/com/techpp/glass/HomeActivity.java
-index a7425a2..6071f35 100644
+index a7425a2..96e16f7 100644
 --- a/app/src/main/java/com/techpp/glass/HomeActivity.java
 +++ b/app/src/main/java/com/techpp/glass/HomeActivity.java
 @@ -60,7 +60,6 @@ import java.util.Calendar;
@@ -1199,7 +1355,7 @@ index a7425a2..6071f35 100644
      private TextView[] tabs;
      private ImageView[] icons;
      private PicksRow picksRow;
-@@ -122,19 +127,27 @@ public class HomeActivity extends Activity {
+@@ -122,19 +127,28 @@ public class HomeActivity extends Activity {
      private List<Channels.Channel> editList, beforeEdit;
      private boolean menuMoving, channelsEdited;
  
@@ -1219,6 +1375,7 @@ index a7425a2..6071f35 100644
 +    private List<Trending.Pick> watchNextPicks = new ArrayList<>(), recentPicks = new ArrayList<>(), rowPicks = new ArrayList<>();
 +    private final List<List<Trending.Pick>> catalogPicks = new ArrayList<>();
      private int tabIdx = TAB_TRENDING;
++    private Favorites favorites;
      private long pickHour = -1;
      private final ExecutorService background = Executors.newSingleThreadExecutor();
 +    /** Pictures are decoded on their own thread; the recently used ones stay in a cache of about 6 MB. */
@@ -1234,7 +1391,7 @@ index a7425a2..6071f35 100644
  
      // Focus.
      private int zone = Z_DOCK, iconIdx = P_INPUTS, dockIdx = 0, gridIdx = 0;
-@@ -234,24 +247,25 @@ public class HomeActivity extends Activity {
+@@ -234,24 +248,25 @@ public class HomeActivity extends Activity {
          channelsBox = findViewById(R.id.channels);
          title = findViewById(R.id.title);
          info = findViewById(R.id.info);
@@ -1264,7 +1421,7 @@ index a7425a2..6071f35 100644
          weatherLine = weather.cached();
          day = isDayNow();
          theme = Theme.of(day);
-@@ -310,7 +324,6 @@ public class HomeActivity extends Activity {
+@@ -310,7 +325,6 @@ public class HomeActivity extends Activity {
          bigWeather.setTextColor(theme.text2);
          bigRule.setBackgroundColor((theme.text2 & 0x00FFFFFF) | 0x66000000);
          allAppsLabel.setTextColor(theme.text);
@@ -1272,7 +1429,7 @@ index a7425a2..6071f35 100644
          GradientDrawable band = new GradientDrawable();
          band.setCornerRadius(px(30));
          band.setColor(theme.band);
-@@ -319,10 +332,10 @@ public class HomeActivity extends Activity {
+@@ -319,10 +333,10 @@ public class HomeActivity extends Activity {
          moveHint.setTextColor(theme.text);
          moveHint.setBackground(rounded(theme.menuBg, theme.menuStroke, 14));
          ring.setDay(day);
@@ -1286,7 +1443,7 @@ index a7425a2..6071f35 100644
              chanSignature = "";
              showChannels(appChannels);
          }
-@@ -357,9 +370,9 @@ public class HomeActivity extends Activity {
+@@ -357,9 +371,9 @@ public class HomeActivity extends Activity {
              tabs[i].setVisibility(picksFor(i).isEmpty() ? View.GONE : View.VISIBLE);
              tabs[i].setTextColor(f ? theme.iconFocusFg : selected ? theme.text : theme.text2);
              tabs[i].setFontVariationSettings(selected ? "'wght' 600" : "'wght' 400");
@@ -1298,7 +1455,7 @@ index a7425a2..6071f35 100644
      }
  
      /**
-@@ -392,7 +405,7 @@ public class HomeActivity extends Activity {
+@@ -392,7 +406,7 @@ public class HomeActivity extends Activity {
          SpannableStringBuilder b = new SpannableStringBuilder(time);
          b.setSpan(new ForegroundColorSpan(theme.text), 0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
          b.setSpan(new StyleSpan(Typeface.BOLD), 0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1307,7 +1464,7 @@ index a7425a2..6071f35 100644
          if (weatherLine != null) b.append("  ·  ").append(weatherLine);
          info.setTextColor(theme.text2);
          info.setText(b);
-@@ -400,57 +413,26 @@ public class HomeActivity extends Activity {
+@@ -400,57 +414,26 @@ public class HomeActivity extends Activity {
          bigTime.setText(DateFormat.format(h24 ? "HH:mm" : "h:mm", now));
          bigAmPm.setText(h24 ? "" : DateFormat.format("a", now));
          bigAmPm.setVisibility(h24 ? View.GONE : View.VISIBLE);
@@ -1370,7 +1527,7 @@ index a7425a2..6071f35 100644
          return mode == 1 || (mode == 0 && weather.isDay());
      }
  
-@@ -480,11 +462,28 @@ public class HomeActivity extends Activity {
+@@ -480,11 +463,28 @@ public class HomeActivity extends Activity {
          List<String> dockPkgs = new ArrayList<>();
          String savedDock = prefs.getString("order_dock", null);
          if (savedDock != null) dockPkgs.addAll(Arrays.asList(savedDock.split(",")));
@@ -1403,7 +1560,7 @@ index a7425a2..6071f35 100644
          }
          all.removeAll(docked);
          List<String> savedApps = Arrays.asList(prefs.getString("order_apps", "").split(","));
-@@ -495,6 +494,9 @@ public class HomeActivity extends Activity {
+@@ -495,6 +495,9 @@ public class HomeActivity extends Activity {
              if (ib < 0) ib = Integer.MAX_VALUE;
              return ia != ib ? Integer.compare(ia, ib) : a.label.compareToIgnoreCase(b.label);
          });
@@ -1413,7 +1570,7 @@ index a7425a2..6071f35 100644
          while (docked.size() < DOCK_SIZE && !all.isEmpty()) docked.add(all.remove(0));
          apps.clear();
          apps.addAll(docked);
-@@ -503,6 +505,22 @@ public class HomeActivity extends Activity {
+@@ -503,6 +506,22 @@ public class HomeActivity extends Activity {
          Log.i(TAG, "apps=" + apps.size() + " dock=" + dockCount);
      }
  
@@ -1436,7 +1593,7 @@ index a7425a2..6071f35 100644
      private void reloadApps() {
          endMove(false);
          loadApps();
-@@ -599,36 +617,29 @@ public class HomeActivity extends Activity {
+@@ -599,36 +618,29 @@ public class HomeActivity extends Activity {
          List<Trending.Pick> watchNext = new ArrayList<>(watchNextPicks);
          background.execute(() -> {
              // The Watch Next row shows the same list as Continue: Watch Next plus anything played more recently.
@@ -1488,7 +1645,7 @@ index a7425a2..6071f35 100644
          {
              {
                  StringBuilder sig = new StringBuilder();
-@@ -670,15 +681,7 @@ public class HomeActivity extends Activity {
+@@ -670,15 +682,7 @@ public class HomeActivity extends Activity {
              header.setOrientation(LinearLayout.HORIZONTAL);
              header.setGravity(android.view.Gravity.CENTER_VERTICAL);
              header.setPadding(px(40), 0, px(40), 0);
@@ -1505,7 +1662,7 @@ index a7425a2..6071f35 100644
                  ImageView icon = new ImageView(this);
                  try {
                      // App icons can be 512 px; keep a 20 dp copy.
-@@ -759,12 +762,11 @@ public class HomeActivity extends Activity {
+@@ -759,12 +763,11 @@ public class HomeActivity extends Activity {
          layoutPage();
      }
  
@@ -1520,7 +1677,7 @@ index a7425a2..6071f35 100644
          FrameLayout card = new FrameLayout(this);
          card.setBackground(rounded(theme.tileBg, 0, 10));
          final float r = px(10);
-@@ -777,10 +779,9 @@ public class HomeActivity extends Activity {
+@@ -777,10 +780,9 @@ public class HomeActivity extends Activity {
          card.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
          if (p.image != null && p.image.isFile()) {
              final File f = p.image;
@@ -1534,7 +1691,7 @@ index a7425a2..6071f35 100644
                  if (b != null) runOnUiThread(() -> img.setImageBitmap(b));
              });
          } else if (p.pkg != null) {
-@@ -801,73 +802,6 @@ public class HomeActivity extends Activity {
+@@ -801,73 +803,6 @@ public class HomeActivity extends Activity {
          return card;
      }
  
@@ -1608,7 +1765,7 @@ index a7425a2..6071f35 100644
      private void styleChannels() {
          for (int i = 0; i < channelsBox.getChildCount(); i++) {
              View row = channelsBox.getChildAt(i);
-@@ -882,11 +816,46 @@ public class HomeActivity extends Activity {
+@@ -882,11 +817,63 @@ public class HomeActivity extends Activity {
  
      private void loadPicks() {
          recentPicks = continuePicks(RecentStore.load(this), watchNextPicks);
@@ -1620,11 +1777,26 @@ index a7425a2..6071f35 100644
 -    private List<Trending.Pick> picksFor(int t) { return t == 0 ? recentPicks : t == 1 ? trendPicks : indiaPicks; }
 +    /**
 +     * files/family_tabs.txt (the family TV): the tabs start with the kids' ones (Netflix, Czech for sure); the personal
-+     * tabs (Tipy, Rozkoukáno, Chci vidět, Zopakuj si) are left out.
++     * tabs (Tipy, Rozkoukáno, Zopakuj si) are left out, and Chci vidět only has the favorites marked there.
 +     */
 +    private boolean familyTabs() {
 +        java.io.File d = getExternalFilesDir(null);
 +        return d != null && new java.io.File(d, "family_tabs.txt").exists();
++    }
++
++    private Favorites favorites() {
++        if (favorites == null) favorites = new Favorites(this);
++        return favorites;
++    }
++
++    /** The row of a catalog tab: moved on by the hour, except for the favorites, always first in Chci vidět. */
++    private List<Trending.Pick> tabRow(int t) {
++        List<Trending.Pick> all = picksFor(t);
++        if (!Trending.WANT.equals(TAB_IDS[t])) return rotated(all);
++        List<Trending.Pick> out = new ArrayList<>(), rest = new ArrayList<>();
++        for (Trending.Pick p : all) (favorites().has(hideKey(p)) ? out : rest).add(p);
++        out.addAll(rotated(rest));
++        return out;
 +    }
 +
 +    /** The saved catalog picks, one list per tab (Continue's stays empty; empty when Stremio isn't installed). */
@@ -1634,8 +1806,10 @@ index a7425a2..6071f35 100644
 +        catalogPicks.clear();
 +        for (int t = 0; t < TAB_IDS.length; t++) {
 +            List<Trending.Pick> list = new ArrayList<>();
++            if (Trending.WANT.equals(TAB_IDS[t])) for (Trending.Pick p : favorites().all()) if (!hidden.contains(hideKey(p))) list.add(p);
 +            boolean skip = familyTabs() && (Trending.TIPS.equals(TAB_IDS[t]) || Trending.WANT.equals(TAB_IDS[t]) || Trending.REWATCH.equals(TAB_IDS[t]));
-+            if (t != TAB_CONTINUE && !skip) for (Trending.Pick p : all) if (TAB_IDS[t].equals(p.tab) && !hidden.contains(hideKey(p))) list.add(p);
++            if (t != TAB_CONTINUE && !skip) for (Trending.Pick p : all) if (TAB_IDS[t].equals(p.tab) && !hidden.contains(hideKey(p))
++                    && !(Trending.WANT.equals(p.tab) && favorites().has(hideKey(p)))) list.add(p);
 +            catalogPicks.add(list);
 +        }
 +    }
@@ -1658,7 +1832,7 @@ index a7425a2..6071f35 100644
  
      /**
       * Continue: what apps put on Android's Watch Next list (Netflix, Prime Video…, opening the right episode) plus what
-@@ -900,13 +869,13 @@ public class HomeActivity extends Activity {
+@@ -900,13 +887,13 @@ public class HomeActivity extends Activity {
          for (Trending.Pick p : watchNext) if (!hidden.contains(continueKey(p))) wnShown.add(p);
          watchNext = wnShown;
          // An app's Watch Next entries (they open the right episode) win over what we saw it play, unless it played
@@ -1674,7 +1848,7 @@ index a7425a2..6071f35 100644
          }
          Collections.sort(all, (a, b) -> Long.compare(b.at, a.at));
          // YouTube fills up fastest (every video you play), so it gets at most two cards.
-@@ -924,7 +893,7 @@ public class HomeActivity extends Activity {
+@@ -924,7 +911,7 @@ public class HomeActivity extends Activity {
      }
  
      /**
@@ -1683,7 +1857,7 @@ index a7425a2..6071f35 100644
       * 4 an hour come round every 6 hours (when the list is refreshed anyway). The row shows 12 of them, which keeps
       * the posters in memory the same as before.
       */
-@@ -932,46 +901,59 @@ public class HomeActivity extends Activity {
+@@ -932,46 +919,65 @@ public class HomeActivity extends Activity {
          if (all.isEmpty()) return all;
          int start = (int) ((Trending.localHour() * Trending.SHOWN) % all.size());
          List<Trending.Pick> out = new ArrayList<>();
@@ -1709,13 +1883,19 @@ index a7425a2..6071f35 100644
          if (picksFor(tabIdx).isEmpty()) {
 -            for (int t = 0; t < TAB_IDS.length; t++) if (!picksFor(t).isEmpty()) { tabIdx = t; break; }
 +            // An empty tab (e.g. the TMDB ones without a key) falls back to the next one with picks, left to right.
++            // The family TV still opens on the kids' tab, not on the favorites before it (unless there's nothing else).
++            int next = -1;
 +            for (int k = 1; k < TAB_IDS.length; k++) {
 +                int t = (tabIdx + k) % TAB_IDS.length;
-+                if (!picksFor(t).isEmpty()) { tabIdx = t; break; }
++                if (picksFor(t).isEmpty()) continue;
++                boolean later = familyTabs() && Trending.WANT.equals(TAB_IDS[t]);
++                if (!later) { next = t; break; }
++                if (next < 0) next = t;
 +            }
++            if (next >= 0) tabIdx = next;
          }
 -        rowPicks = tabIdx == 0 ? picksFor(0) : rotated(picksFor(tabIdx));
-+        rowPicks = tabIdx == TAB_CONTINUE ? picksFor(TAB_CONTINUE) : rotated(picksFor(tabIdx));
++        rowPicks = tabIdx == TAB_CONTINUE ? picksFor(TAB_CONTINUE) : tabRow(tabIdx);
          StringBuilder from = new StringBuilder();
 -        if (tabIdx == 0) for (Trending.Pick p : rowPicks) from.append(' ').append(p.pkg.substring(p.pkg.lastIndexOf('.') + 1));
 +        if (tabIdx == TAB_CONTINUE) for (Trending.Pick p : rowPicks) from.append(' ').append(p.pkg.substring(p.pkg.lastIndexOf('.') + 1));
@@ -1756,7 +1936,7 @@ index a7425a2..6071f35 100644
          final float r = px(14);
          card.setOutlineProvider(new ViewOutlineProvider() {
              @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
-@@ -981,52 +963,51 @@ public class HomeActivity extends Activity {
+@@ -981,52 +987,51 @@ public class HomeActivity extends Activity {
          ImageView back = new ImageView(this);
          back.setTag("backdrop");
          back.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1831,7 +2011,7 @@ index a7425a2..6071f35 100644
          ml.topMargin = px(2);
          ml.leftMargin = px(2);
          item.addView(meta, ml);
-@@ -1034,38 +1015,107 @@ public class HomeActivity extends Activity {
+@@ -1034,38 +1039,107 @@ public class HomeActivity extends Activity {
          return item;
      }
  
@@ -1955,7 +2135,7 @@ index a7425a2..6071f35 100644
       * size in the middle, instead of the small banner stretched across the card.
       */
      private void showAppLogo(View card, ImageView v, String pkg) {
-@@ -1094,27 +1144,70 @@ public class HomeActivity extends Activity {
+@@ -1094,27 +1168,70 @@ public class HomeActivity extends Activity {
                  Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
      }
  
@@ -2035,7 +2215,7 @@ index a7425a2..6071f35 100644
          o.inPreferredConfig = Bitmap.Config.RGB_565;
          return BitmapFactory.decodeFile(f.getPath(), o);
      }
-@@ -1152,7 +1245,7 @@ public class HomeActivity extends Activity {
+@@ -1152,7 +1269,7 @@ public class HomeActivity extends Activity {
                  List<Trending.Pick> merged = continuePicks(RecentStore.load(this), watchNextPicks);
                  if (!sameKeys(recentPicks, merged)) {
                      recentPicks = merged;
@@ -2044,7 +2224,7 @@ index a7425a2..6071f35 100644
                      else styleTop();
                  }
              });
-@@ -1166,14 +1259,13 @@ public class HomeActivity extends Activity {
+@@ -1166,14 +1283,13 @@ public class HomeActivity extends Activity {
      }
  
      private void onPicks(List<Trending.Pick> all) {
@@ -2062,7 +2242,7 @@ index a7425a2..6071f35 100644
              tabIdx = TAB_TRENDING;
              buildPicksRow(0);
          } else styleTop();
-@@ -1364,7 +1456,7 @@ public class HomeActivity extends Activity {
+@@ -1364,7 +1480,7 @@ public class HomeActivity extends Activity {
          boolean back = k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE;
          if (!select && !nav && !back) return super.dispatchKeyEvent(e);
          boolean onApp = zone == Z_DOCK || zone == Z_GRID || (zone == Z_MENU && menuMode == MENU_CHANNELS)
@@ -2071,7 +2251,7 @@ index a7425a2..6071f35 100644
          // Holding OK on an app opens its menu, on a Continue card the card's menu, and in the Channels editor
          // picks the row up (a timer, or the remote's long-press signal, whichever comes first).
          if (select && e.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1490,6 +1582,39 @@ public class HomeActivity extends Activity {
+@@ -1490,6 +1606,39 @@ public class HomeActivity extends Activity {
  
      /** Opens a pick or channel card: through the app's own link to that title when it gave one, else the app. */
      private void openPick(Trending.Pick p) {
@@ -2111,7 +2291,7 @@ index a7425a2..6071f35 100644
          if (p.intentUri != null) {
              try {
                  startActivity(Intent.parseUri(p.intentUri, Intent.URI_INTENT_SCHEME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-@@ -1498,17 +1623,355 @@ public class HomeActivity extends Activity {
+@@ -1498,17 +1647,355 @@ public class HomeActivity extends Activity {
                  Log.w(TAG, "Link failed, opening the app: " + ex.getClass().getSimpleName());
              }
          }
@@ -2476,7 +2656,7 @@ index a7425a2..6071f35 100644
      }
  
      private void back() {
-@@ -1542,7 +2005,7 @@ public class HomeActivity extends Activity {
+@@ -1542,7 +2029,7 @@ public class HomeActivity extends Activity {
          beforeMove = new ArrayList<>(apps);
          ring.setMoving(true);
          refocusMoving();
@@ -2485,7 +2665,7 @@ index a7425a2..6071f35 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -1752,7 +2215,7 @@ public class HomeActivity extends Activity {
+@@ -1752,7 +2239,7 @@ public class HomeActivity extends Activity {
          n = 1;
          for (TvInputInfo i : av) addInput(av.size() == 1 ? "AV" : fixLabel(label(i), "AV " + n++), tim, i, passthrough(i));
          final TvInputInfo tunerInfo = tuner;
@@ -2494,7 +2674,7 @@ index a7425a2..6071f35 100644
              if (tunerInfo != null) {
                  Intent v = new Intent(Intent.ACTION_VIEW);
                  v.setDataAndType(TvContract.buildChannelsUriForInput(tunerInfo.getId()), "vnd.android.cursor.dir/channel");
-@@ -1801,29 +2264,29 @@ public class HomeActivity extends Activity {
+@@ -1801,29 +2288,29 @@ public class HomeActivity extends Activity {
          if (name.isEmpty() || name.contains("HW") || name.contains("/")) return null;
          int state;
          try { state = tim.getInputState(device.getId()); } catch (Exception e) { return name; }
@@ -2531,7 +2711,7 @@ index a7425a2..6071f35 100644
          menuClosed = () -> { SleepService.learn(null); focusTop(P_CONTROL); };
          showMenu(360);
          SleepService.learn(code -> {
-@@ -1834,17 +2297,17 @@ public class HomeActivity extends Activity {
+@@ -1834,17 +2321,17 @@ public class HomeActivity extends Activity {
      /** What the button does: an app, Inputs, Talkies, nothing, or its normal job. */
      private void openKeyActions(int code) {
          menuClosed = null;
@@ -2555,7 +2735,7 @@ index a7425a2..6071f35 100644
          for (AppEntry a : apps) addRow(a.label, null, () -> setKey(code, RemoteKeys.APP + a.pkg), false);
          showMenu(360);
      }
-@@ -1866,7 +2329,7 @@ public class HomeActivity extends Activity {
+@@ -1866,7 +2353,7 @@ public class HomeActivity extends Activity {
          background.execute(() -> {
              String st;
              if (Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 0) {
@@ -2564,7 +2744,7 @@ index a7425a2..6071f35 100644
              } else {
                  boolean listening;
                  try (java.net.Socket sock = new java.net.Socket()) {
-@@ -1875,7 +2338,7 @@ public class HomeActivity extends Activity {
+@@ -1875,7 +2362,7 @@ public class HomeActivity extends Activity {
                  } catch (Exception e) {
                      listening = false;
                  }
@@ -2573,7 +2753,7 @@ index a7425a2..6071f35 100644
              }
              final String r = st;
              runOnUiThread(() -> done.accept(r));
-@@ -1883,20 +2346,20 @@ public class HomeActivity extends Activity {
+@@ -1883,20 +2370,20 @@ public class HomeActivity extends Activity {
      }
  
      private void openNetworkDebugging() {
@@ -2598,7 +2778,7 @@ index a7425a2..6071f35 100644
          showMenu(460);
      }
  
-@@ -1908,6 +2371,77 @@ public class HomeActivity extends Activity {
+@@ -1908,6 +2395,100 @@ public class HomeActivity extends Activity {
          holdFired = true;
          if (zone == Z_DOCK || zone == Z_GRID) openAppMenu();
          else if (continueCard() != null) openContinueMenu();
@@ -2627,15 +2807,38 @@ index a7425a2..6071f35 100644
 +        beginMenu(P_CONTROL, p.title);
 +        menuTile = picksRow.anchorCard();
 +        menuClosed = () -> focusPicks(Math.max(0, Math.min(anchor, rowPicks.size() - 1)));
++        addFavoriteRow(p, p.imdb, "series".equals(p.kind));
 +        addRow("Skrýt – nezajímá mě", "vrátíte v Ovládacím centru", () -> {
 +            Set<String> h = new HashSet<>(prefs.getStringSet("hidden_picks", java.util.Collections.emptySet()));
 +            h.add(hideKey(p) + "\t" + p.title);
 +            prefs.edit().putStringSet("hidden_picks", h).apply();
++            favorites().remove(hideKey(p));
 +            Log.i(TAG, "Hidden: " + p.title);
 +            loadCatalogPicks();
 +            buildPicksRow(Math.max(0, Math.min(anchor, picksFor(tabIdx).size() - 1)));
 +        }, false);
-+        showMenu(320);
++        showMenu(360);
++    }
++
++    /** "Přidat do oblíbených" or "Odebrat z oblíbených" for a title; nothing for one without an id to open it by. */
++    private void addFavoriteRow(Trending.Pick p, String imdb, boolean series) {
++        if (imdb == null || imdb.isEmpty()) return;
++        boolean has = favorites().has(imdb);
++        addRow(has ? "Odebrat z oblíbených" : "Přidat do oblíbených", has ? null : "najdete v Chci vidět", () -> {
++            boolean ok = true;
++            if (has) favorites().remove(imdb); else ok = favorites().add(p, imdb, series);
++            Log.i(TAG, (has ? "Favorite removed: " : ok ? "Favorite added: " : "Favorite failed: ") + p.title);
++            Toast.makeText(this, !ok ? "Nepodařilo se uložit." : has ? "Odebráno z oblíbených" : "Přidáno do Chci vidět",
++                    Toast.LENGTH_SHORT).show();
++            loadCatalogPicks();
++            if (Trending.WANT.equals(TAB_IDS[tabIdx])) {
++                int a = has ? Math.max(0, Math.min(picksRow.anchor(), picksFor(tabIdx).size() - 1)) : 0;
++                buildPicksRow(a);
++                if (zone == Z_PICKS && !rowPicks.isEmpty()) focusPicks(Math.min(a, rowPicks.size() - 1));
++            } else {
++                styleTop();  // the tab shows up with its first title
++            }
++        }, false);
 +    }
 +
 +    /** Control Center → Skryté tituly: each one to bring back, or all at once. */
@@ -2676,7 +2879,7 @@ index a7425a2..6071f35 100644
      }
  
      /** Move, Uninstall (apps you installed only), App info. */
-@@ -1920,11 +2454,11 @@ public class HomeActivity extends Activity {
+@@ -1920,11 +2501,11 @@ public class HomeActivity extends Activity {
          beginMenu(P_CONTROL, a.label);
          menuTile = tile;
          menuClosed = () -> { if (z == Z_DOCK) focusDock(di); else focusGrid(gi); };
@@ -2691,7 +2894,7 @@ index a7425a2..6071f35 100644
                  Uri.parse("package:" + a.pkg))), false);
          showMenu(240);
      }
-@@ -1942,11 +2476,16 @@ public class HomeActivity extends Activity {
+@@ -1942,11 +2523,16 @@ public class HomeActivity extends Activity {
  
      /** The focused Continue card (Continue tab or the Watch Next row), or null. */
      private Trending.Pick continueCard() {
@@ -2709,13 +2912,14 @@ index a7425a2..6071f35 100644
          return null;
      }
  
-@@ -1959,9 +2498,11 @@ public class HomeActivity extends Activity {
+@@ -1959,9 +2545,12 @@ public class HomeActivity extends Activity {
          beginMenu(P_CONTROL, p.title);
          menuTile = z == Z_PICKS ? picksRow.anchorCard() : chanCards.get(r).get(c);
          menuClosed = () -> { if (z == Z_PICKS) focusPicks(anchor); else focusChan(r, c); };
 -        addRow("Remove from Continue", null, () -> removeFromContinue(p), false);
 +        if (unfinishedId(p) != null)
 +            addRow("Vybrat jiný zdroj", "ve Stremiu", () -> openInStremio(p), false);
++        addFavoriteRow(p, unfinishedId(p), isSeries(p));
 +        if (!"channel".equals(p.kind) || "stremio".equals(p.tab)) addRow("Skrýt z Rozkoukáno", null, () -> removeFromContinue(p), false);
          Intent app = p.pkg == null ? null : pm.getLeanbackLaunchIntentForPackage(p.pkg);
 -        if (app != null) addRow("Open " + Channels.label(pm, p.pkg), null, () -> start(app), false);
@@ -2723,7 +2927,7 @@ index a7425a2..6071f35 100644
          showMenu(320);
      }
  
-@@ -1969,20 +2510,18 @@ public class HomeActivity extends Activity {
+@@ -1969,20 +2558,18 @@ public class HomeActivity extends Activity {
      private static String continueKey(Trending.Pick p) { return p.pkg + "\n" + p.title + "\n" + p.meta; }
  
      private void removeFromContinue(Trending.Pick p) {
@@ -2748,7 +2952,7 @@ index a7425a2..6071f35 100644
              buildPicksRow(0);
          }
          refocusChannels = zone == Z_CHAN;
-@@ -1991,45 +2530,19 @@ public class HomeActivity extends Activity {
+@@ -1991,45 +2578,19 @@ public class HomeActivity extends Activity {
  
      // ---------------------------------------------------------------- network
  
@@ -2796,7 +3000,7 @@ index a7425a2..6071f35 100644
      // ---------------------------------------------------------------- app updates
  
      /** The bell shows while the Play Store has updates waiting (Updates, fed by WatchService). */
-@@ -2044,7 +2557,7 @@ public class HomeActivity extends Activity {
+@@ -2044,7 +2605,7 @@ public class HomeActivity extends Activity {
      private void openUpdates() {
          List<Updates.Item> list = Updates.list();
          if (list.isEmpty()) return;
@@ -2805,7 +3009,7 @@ index a7425a2..6071f35 100644
          for (Updates.Item it : list) {
              String label = it.title.isEmpty() ? it.text : it.title;
              addRow(label, it.title.isEmpty() ? null : shorten(it.text, 34), () -> {
-@@ -2066,29 +2579,30 @@ public class HomeActivity extends Activity {
+@@ -2066,29 +2627,30 @@ public class HomeActivity extends Activity {
  
      // Ported from tv-vibehack's launcher (pr/control-center, MIT); see THIRD_PARTY_NOTICES.md.
      private void openControlCenter() {
@@ -2847,7 +3051,7 @@ index a7425a2..6071f35 100644
              prefs.edit().putInt("appearance", mode).apply();
              setStatus(look[0], APPEARANCE[mode]);
              day = isDayNow();
-@@ -2100,55 +2614,57 @@ public class HomeActivity extends Activity {
+@@ -2100,55 +2662,57 @@ public class HomeActivity extends Activity {
              focusMenu(menuIdx);
          }, true);
          final View[] fy = new View[1];
@@ -2924,7 +3128,7 @@ index a7425a2..6071f35 100644
          TextView nt = notice.findViewById(R.id.input_label);
          nt.setSingleLine(false);
          nt.setMaxLines(3);
-@@ -2170,7 +2686,7 @@ public class HomeActivity extends Activity {
+@@ -2170,7 +2734,7 @@ public class HomeActivity extends Activity {
      }
  
      private void fillChannelsMenu() {
@@ -2933,7 +3137,7 @@ index a7425a2..6071f35 100644
          menuMode = MENU_CHANNELS;
          for (Channels.Channel ch : editList) {
              final Channels.Channel c = ch;
-@@ -2188,9 +2704,9 @@ public class HomeActivity extends Activity {
+@@ -2188,9 +2752,9 @@ public class HomeActivity extends Activity {
          boolean first = true;
          for (int i = 0; i < editList.size() && i < menuItems.size(); i++) {
              Channels.Channel ch = editList.get(i);
@@ -2945,7 +3149,7 @@ index a7425a2..6071f35 100644
              setStatus(menuItems.get(i), status);
          }
      }
-@@ -2201,7 +2717,7 @@ public class HomeActivity extends Activity {
+@@ -2201,7 +2765,7 @@ public class HomeActivity extends Activity {
          menuMoving = true;
          beforeEdit = new ArrayList<>(editList);
          channelStatuses();
@@ -2954,7 +3158,7 @@ index a7425a2..6071f35 100644
          moveHint.setAlpha(0f);
          moveHint.setVisibility(View.VISIBLE);
          moveHint.animate().alpha(1f).setDuration(150).start();
-@@ -2251,13 +2767,13 @@ public class HomeActivity extends Activity {
+@@ -2251,13 +2815,13 @@ public class HomeActivity extends Activity {
  
      private String sleepStatus() {
          int left = Sleep.minutesLeft(this);
@@ -2971,7 +3175,7 @@ index a7425a2..6071f35 100644
          closeMenu();
          Intent i = new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.oemlink.AccessibilitySettingsActivity");
          if (pm.resolveActivity(i, 0) == null) i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-@@ -2286,7 +2802,7 @@ public class HomeActivity extends Activity {
+@@ -2286,7 +2850,7 @@ public class HomeActivity extends Activity {
      private void freeMemory(View row) {
          ActivityManager am = getSystemService(ActivityManager.class);
          long before = availableMb();
@@ -2980,7 +3184,7 @@ index a7425a2..6071f35 100644
          for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
              if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
              if (ai.packageName.equals(getPackageName())) continue;
-@@ -2294,7 +2810,7 @@ public class HomeActivity extends Activity {
+@@ -2294,7 +2858,7 @@ public class HomeActivity extends Activity {
          }
          row.postDelayed(() -> {
              long after = availableMb();
@@ -2989,14 +3193,15 @@ index a7425a2..6071f35 100644
          }, 800);
      }
  
-@@ -2304,10 +2820,49 @@ public class HomeActivity extends Activity {
+@@ -2304,10 +2868,49 @@ public class HomeActivity extends Activity {
          boolean online = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                  || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
          icons[P_WIFI].setAlpha(online ? 1f : 0.45f);
 -        icons[P_WIFI].setContentDescription(online ? "Wi-Fi" : "Wi-Fi: offline");
 +        icons[P_WIFI].setContentDescription(online ? "Wi-Fi" : "Wi-Fi: bez připojení");
-+    }
-+
+     }
+ 
+-    /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop. */
 +    /**
 +     * Seasonal photo for this week (changes every Thursday): files/seasonal_MM_n.jpg for the n-th Thursday of
 +     * the month, easter_1 / easter_2 for the Thursdays around Easter, newyear for the Thursday between Christmas and
@@ -3024,9 +3229,8 @@ index a7425a2..6071f35 100644
 +        }
 +        android.util.Log.d("Talkies", "no seasonal photo for " + names);
 +        return null;
-     }
- 
--    /** Your own wallpaper (files/wallpaper.jpg|png|webp) replaces the soft backdrop. */
++    }
++
 +    /** Easter Sunday (Gregorian, anonymous algorithm) at the same time of day as now. */
 +    private static java.util.Calendar easterSunday(int y) {
 +        int a = y % 19, b = y / 100, cc = y % 100, d = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3;
@@ -3041,7 +3245,7 @@ index a7425a2..6071f35 100644
      private void loadWallpaper() {
          File dir = getExternalFilesDir(null);
          File f = null;
-@@ -2316,6 +2871,7 @@ public class HomeActivity extends Activity {
+@@ -2316,6 +2919,7 @@ public class HomeActivity extends Activity {
                  File c = new File(dir, name);
                  if (c.isFile()) { f = c; break; }
              }
@@ -3049,7 +3253,7 @@ index a7425a2..6071f35 100644
          }
          long stamp = f == null ? 0 : f.lastModified() ^ f.length();
          if (stamp == wallpaperStamp) return;
-@@ -2326,15 +2882,19 @@ public class HomeActivity extends Activity {
+@@ -2326,15 +2930,19 @@ public class HomeActivity extends Activity {
              updateAmbient();
              return;
          }
@@ -3078,7 +3282,7 @@ index a7425a2..6071f35 100644
      }
  
      // ---------------------------------------------------------------- lifecycle
-@@ -2372,23 +2932,16 @@ public class HomeActivity extends Activity {
+@@ -2372,23 +2980,16 @@ public class HomeActivity extends Activity {
          weatherLine = weather.cached();
          updateInfo();
          refreshOnline();
@@ -3108,7 +3312,7 @@ index a7425a2..6071f35 100644
          refreshWatchNext();
          getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
      }
-@@ -2415,8 +2968,8 @@ public class HomeActivity extends Activity {
+@@ -2415,8 +3016,8 @@ public class HomeActivity extends Activity {
      @Override
      protected void onResume() {
          super.onResume();
@@ -3118,7 +3322,7 @@ index a7425a2..6071f35 100644
          root.post(this::snapRing);
          refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
      }
-@@ -2426,10 +2979,12 @@ public class HomeActivity extends Activity {
+@@ -2426,10 +3027,12 @@ public class HomeActivity extends Activity {
          super.onPause();
          SleepService.learn(null);
          inFront = false;
@@ -3132,7 +3336,7 @@ index a7425a2..6071f35 100644
       * display is on: never behind another app, under the screensaver, or in standby. Each also has its own interval.
       */
      private void refreshOnline() {
-@@ -2438,13 +2993,12 @@ public class HomeActivity extends Activity {
+@@ -2438,13 +3041,12 @@ public class HomeActivity extends Activity {
              Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
              return;
          }
@@ -3147,7 +3351,7 @@ index a7425a2..6071f35 100644
              refreshChannels();
          });
      }
-@@ -2453,13 +3007,117 @@ public class HomeActivity extends Activity {
+@@ -2453,13 +3055,117 @@ public class HomeActivity extends Activity {
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
          // The screensaver or a system dialog took the screen, or gave it back.
@@ -3160,8 +3364,8 @@ index a7425a2..6071f35 100644
 +            root.removeCallbacks(stopIdleStremio);
 +            root.postDelayed(stopIdleStremio, STREMIO_IDLE_MS);
 +        }
-+    }
-+
+     }
+ 
 +    /** Stremio (UI plus its streaming server) holds about 330 MB after use: end it once home has been in front a while. */
 +    private static final long STREMIO_IDLE_MS = 15 * 60_000L;
 +    private final Runnable stopIdleStremio = () -> {
@@ -3217,8 +3421,8 @@ index a7425a2..6071f35 100644
 +            Log.w(TAG, "freeForStremio: " + e);
 +        }
 +        super.startActivity(intent, options);
-     }
- 
++    }
++
 +    /** True while the home screen is in front (SleepService then leaves the Home key's broadcast alone). */
 +    static volatile boolean shown;
 +
