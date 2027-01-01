@@ -12,7 +12,7 @@ index 3dae274..69a6cb4 100644
          targetSdkVersion 36
          versionCode 221
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 1350868..3461624 100644
+index 1350868..6e84a7c 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -15,6 +15,8 @@
@@ -24,7 +24,15 @@ index 1350868..3461624 100644
          <intent>
              <action android:name="android.intent.action.OPEN_DOCUMENT" />
  
-@@ -43,6 +45,13 @@
+@@ -29,6 +31,7 @@
+     </queries>
+ 
+     <application
++        android:name=".App"
+         android:allowBackup="false"
+         android:appCategory="video"
+         android:banner="@mipmap/banner"
+@@ -43,6 +46,13 @@
          android:theme="@style/Theme.Player"
          tools:replace="android:allowBackup"
          tools:targetApi="n">
@@ -38,6 +46,78 @@ index 1350868..3461624 100644
          <activity
              android:name=".PlayerActivity"
              android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|touchscreen"
+diff --git a/app/src/main/java/com/brouken/player/App.java b/app/src/main/java/com/brouken/player/App.java
+new file mode 100644
+index 0000000..4137c9a
+--- /dev/null
++++ b/app/src/main/java/com/brouken/player/App.java
+@@ -0,0 +1,66 @@
++package com.brouken.player;
++
++import android.app.Activity;
++import android.app.Application;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.util.Log;
++
++/**
++ * Left for 14 minutes, the player ends its own process and gives its memory back (about 200 MB): from Android 14 on no other
++ * app, Talkies included, may do that for it. Coming back in the meantime cancels it. The position is saved on leaving.
++ */
++public class App extends Application implements Application.ActivityLifecycleCallbacks {
++    private static final long LEFT_MS = 14 * 60_000L;   // the projector turns itself off after 15
++
++    /** Something opened from here (the file picker, settings) still has to answer: stay. */
++    static boolean waiting;
++
++    private final Handler main = new Handler(Looper.getMainLooper());
++    private int started;
++    private long due;
++
++    private final Runnable end = () -> {
++        if (started > 0 || waiting) return;
++        if (SystemClock.uptimeMillis() - due > 5_000) {   // woken from a freeze, maybe just being opened: count again
++            count();
++            return;
++        }
++        Log.d("Titulky", "left for " + LEFT_MS / 60_000 + " min: ending the process");
++        android.os.Process.killProcess(android.os.Process.myPid());
++    };
++
++    private void count() {
++        main.removeCallbacks(end);
++        due = SystemClock.uptimeMillis() + LEFT_MS;
++        main.postAtTime(end, due);
++    }
++
++    @Override
++    public void onCreate() {
++        super.onCreate();
++        registerActivityLifecycleCallbacks(this);
++    }
++
++    @Override
++    public void onActivityStarted(Activity a) {
++        started++;
++        main.removeCallbacks(end);
++    }
++
++    @Override
++    public void onActivityStopped(Activity a) {
++        if (--started <= 0) {
++            started = 0;
++            count();
++        }
++    }
++
++    @Override public void onActivityCreated(Activity a, Bundle state) { }
++    @Override public void onActivityResumed(Activity a) { }
++    @Override public void onActivityPaused(Activity a) { }
++    @Override public void onActivitySaveInstanceState(Activity a, Bundle state) { }
++    @Override public void onActivityDestroyed(Activity a) { }
++}
 diff --git a/app/src/main/java/com/brouken/player/ContinueActivity.java b/app/src/main/java/com/brouken/player/ContinueActivity.java
 new file mode 100644
 index 0000000..27be22c
@@ -1525,7 +1605,7 @@ index 0000000..d52ac35
 +    }
 +}
 diff --git a/app/src/main/java/com/brouken/player/PlayerActivity.java b/app/src/main/java/com/brouken/player/PlayerActivity.java
-index 97673c7..40e6ac1 100644
+index 97673c7..59779f9 100644
 --- a/app/src/main/java/com/brouken/player/PlayerActivity.java
 +++ b/app/src/main/java/com/brouken/player/PlayerActivity.java
 @@ -183,6 +183,9 @@ public class PlayerActivity extends Activity {
@@ -1905,7 +1985,7 @@ index 97673c7..40e6ac1 100644
          if (isScaling) {
              final int keyCode = event.getKeyCode();
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
-@@ -1068,6 +1182,12 @@ public class PlayerActivity extends Activity {
+@@ -1068,12 +1182,25 @@ public class PlayerActivity extends Activity {
          apiAccess = false;
          apiAccessPartial = false;
          apiTitle = null;
@@ -1918,7 +1998,20 @@ index 97673c7..40e6ac1 100644
          apiSubs.clear();
          mPrefs.setPersistent(true);
      }
-@@ -1179,6 +1299,13 @@ public class PlayerActivity extends Activity {
+ 
++    @Override
++    public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
++        super.startActivityForResult(intent, requestCode, options);
++        if (requestCode >= 0) App.waiting = true;   // plain startActivity comes here too, with -1
++    }
++
+     @Override
+     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
++        App.waiting = false;
+         try {
+             if (restoreOrientationLock) {
+                 Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0);
+@@ -1179,6 +1306,13 @@ public class PlayerActivity extends Activity {
      public void initializePlayer() {
          boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
          haveMedia = mPrefs.mediaUri != null;
@@ -1932,7 +2025,7 @@ index 97673c7..40e6ac1 100644
  
          if (player != null) {
              player.removeListener(playerListener);
-@@ -1220,17 +1347,59 @@ public class PlayerActivity extends Activity {
+@@ -1220,17 +1354,59 @@ public class PlayerActivity extends Activity {
                      .setPreferredTextLanguage(locale.getISO3Language())
              );
          }
@@ -1995,7 +2088,7 @@ index 97673c7..40e6ac1 100644
  
          if (haveMedia && isNetworkUri) {
              if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
-@@ -1238,9 +1407,9 @@ public class PlayerActivity extends Activity {
+@@ -1238,9 +1414,9 @@ public class PlayerActivity extends Activity {
                  String userInfo = mPrefs.mediaUri.getUserInfo();
                  if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                      headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
@@ -2007,7 +2100,7 @@ index 97673c7..40e6ac1 100644
                  }
              }
          }
-@@ -1387,6 +1556,10 @@ public class PlayerActivity extends Activity {
+@@ -1387,6 +1563,10 @@ public class PlayerActivity extends Activity {
                  // Prevent overwriting temporarily inaccessible media position
                  if (player.isCurrentMediaItemSeekable()) {
                      mPrefs.updatePosition(player.getCurrentPosition());
@@ -2018,7 +2111,7 @@ index 97673c7..40e6ac1 100644
                  }
                  mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
                          getSelectedTrack(C.TRACK_TYPE_TEXT),
-@@ -1427,6 +1600,12 @@ public class PlayerActivity extends Activity {
+@@ -1427,6 +1607,12 @@ public class PlayerActivity extends Activity {
      }
  
      private class PlayerListener implements Player.Listener {
@@ -2031,7 +2124,7 @@ index 97673c7..40e6ac1 100644
          @Override
          public void onAudioSessionIdChanged(int audioSessionId) {
              try {
-@@ -1469,11 +1648,47 @@ public class PlayerActivity extends Activity {
+@@ -1469,11 +1655,47 @@ public class PlayerActivity extends Activity {
              if (!isPlaying) {
                  PlayerActivity.locked = false;
              }
@@ -2079,7 +2172,7 @@ index 97673c7..40e6ac1 100644
              boolean isNearEnd = false;
              final long duration = player.getDuration();
              if (duration != C.TIME_UNSET) {
-@@ -1485,6 +1700,7 @@ public class PlayerActivity extends Activity {
+@@ -1485,6 +1707,7 @@ public class PlayerActivity extends Activity {
              setEndControlsVisible(haveMedia && (state == Player.STATE_ENDED || isNearEnd));
  
              if (state == Player.STATE_READY) {
@@ -2087,7 +2180,7 @@ index 97673c7..40e6ac1 100644
                  frameRendered = true;
  
                  if (videoLoading) {
-@@ -1575,8 +1791,10 @@ public class PlayerActivity extends Activity {
+@@ -1575,8 +1798,10 @@ public class PlayerActivity extends Activity {
                  }
              } else if (state == Player.STATE_ENDED) {
                  playbackFinished = true;
@@ -2099,7 +2192,7 @@ index 97673c7..40e6ac1 100644
                  }
              }
          }
-@@ -1587,7 +1805,17 @@ public class PlayerActivity extends Activity {
+@@ -1587,7 +1812,17 @@ public class PlayerActivity extends Activity {
              if (error instanceof ExoPlaybackException) {
                  final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                  if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
@@ -2118,7 +2211,7 @@ index 97673c7..40e6ac1 100644
                      return;
                  }
                  if (controllerVisible && controllerVisibleFully) {
-@@ -1599,6 +1827,93 @@ public class PlayerActivity extends Activity {
+@@ -1599,6 +1834,93 @@ public class PlayerActivity extends Activity {
          }
      }
  
@@ -2212,7 +2305,7 @@ index 97673c7..40e6ac1 100644
      private void enableRotation() {
          try {
              if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
-@@ -1813,6 +2128,7 @@ public class PlayerActivity extends Activity {
+@@ -1813,6 +2135,7 @@ public class PlayerActivity extends Activity {
  
              subtitleView.setFractionalTextSize(size);
          }
@@ -2220,7 +2313,7 @@ index 97673c7..40e6ac1 100644
      }
  
      void updateSubtitleViewMargin() {
-@@ -1970,6 +2286,7 @@ public class PlayerActivity extends Activity {
+@@ -1970,6 +2293,7 @@ public class PlayerActivity extends Activity {
              subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
          }
          setSubtitleTextSize();
